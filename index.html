@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
-<head>
+<head><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Aplicador de Dissídio · Igarapé Digital</title>
@@ -214,7 +214,7 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
 <div class="appbar">
   <div>
     <h1>Aplicador de Dissídio / CCT</h1>
-    <div class="sub"><b>v2.11</b></div>
+<div class="sub"><b>v2.12</b></div>
   </div>
   <div class="logo">Igarapé Digital</div>
   <svg class="wave" viewBox="0 0 1200 20" preserveAspectRatio="none"><path d="M0 12 Q150 2 300 12 T600 12 T900 12 T1200 12 V20 H0 Z" fill="#fff"/></svg>
@@ -248,6 +248,7 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
 <!-- ================= PAINEL ================= -->
 <div class="pane active" id="pane-painel">
   <div class="kpis" id="kpis"></div>
+  <div id="painelSobrepos"></div>
   <div class="card" id="cardMapa">
     <div class="mapa-top">
       <h3>Mapa do Brasil por UF<span id="mapaChip"></span></h3>
@@ -288,6 +289,7 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
 <div class="pane" id="pane-acordo">
   <div class="row-flex">
     <button class="btn adv" onclick="novoAcordo()">＋ Novo acordo</button>
+    <button class="btn sec" onclick="novoAPartirDoUltimo()" title="Abre um novo acordo já preenchido com os dados do último cadastrado (exceto Identificador e Qtd)">📋 Novo a partir do último</button>
     <span class="hint">Cada acordo cadastrado substitui uma planilha inteira.</span>
   </div>
   <div id="listaAcordos"></div>
@@ -297,7 +299,14 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
     <div class="row-flex" style="margin-bottom:10px">
       <button class="btn primary" onclick="document.getElementById('impCCT').click()">📄 Importar CCT (PDF) → sugerir % / data-base / piso</button>
       <input type="file" id="impCCT" accept=".pdf" style="display:none" onchange="importarCCT(event)">
-      <span class="hint" id="cctHint">Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.</span>
+    <span class="hint" id="cctHint">Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.</span>
+    </div>
+    <div class="row-flex" style="margin-bottom:10px">
+      <label class="fld" style="min-width:300px">Copiar dados de um acordo já cadastrado
+        <select id="ac_copiarDe"></select></label>
+      <label class="fld" style="justify-content:flex-end"><span><input type="checkbox" id="ac_copiarFaixas" checked> incluir tabela de avos</span></label>
+      <button type="button" class="btn sec" onclick="copiarDeAcordo()">📋 Copiar dados</button>
+      <span class="hint" id="copiarHint">Preenche todos os campos, exceto Identificador e Qtd. Nada é gravado antes de “Salvar acordo”.</span>
     </div>
     <div class="grid">
       <label class="fld">Identificador (ex.: PR_LONDRINA_202609)
@@ -334,14 +343,35 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
       <label class="fld">UF-alvo (vazio = todas)
         <select id="ac_uf" onchange="atualizarCidadesAcordo()"></select></label>
       <label class="fld">Cidade-alvo (vazio = todas da UF)
-        <select id="ac_municipio"></select></label>
+          <select id="ac_municipio" onchange="atualizarResumoEscopo()"></select></label>
       <label class="fld" style="justify-content:flex-end">Replicação
         <span><input type="checkbox" id="ac_reaplicar"> reaplicar promoções do período automaticamente</span></label>
     </div>
     <div class="hint" id="ac_periodo" style="margin-top:6px"></div>
     <div style="margin-top:12px">
       <label class="fld">Sindicatos-alvo (população) — segure Ctrl para múltiplos; vazio = todos elegíveis
-        <select id="ac_sinds" multiple></select></label>
+        <select id="ac_sinds" multiple onchange="atualizarResumoEscopo()"></select></label>
+    </div>
+    <div class="card" style="margin-top:12px;margin-bottom:0;padding:12px">
+      <h3 style="font-size:14px;margin-bottom:8px">CNPJ / empresa onde o acordo se aplica</h3>
+      <div class="grid">
+        <label class="fld">Coluna da base que identifica a empresa
+          <select id="ac_cnpjcol" onchange="trocarColunaCnpj()"></select></label>
+        <label class="fld">Agrupar por
+          <select id="ac_cnpjmodo" onchange="trocarModoCnpj()">
+            <option value="completo">CNPJ completo (estabelecimento/filial)</option>
+            <option value="raiz">CNPJ raiz — 8 dígitos (empresa inteira)</option>
+          </select></label>
+        <label class="fld">Buscar CNPJ / empresa
+          <input id="ac_cnpjbusca" oninput="filtrarOpcoesCnpj()" placeholder="ex.: 92.792   ou   audio"></label>
+      </div>
+      <label class="fld" style="margin-top:8px">CNPJs-alvo — segure Ctrl para múltiplos; vazio = todos os CNPJs
+        <select id="ac_cnpjs" multiple onchange="atualizarResumoEscopo()"></select></label>
+      <div class="row-flex" style="margin:6px 0 0;gap:6px">
+        <button type="button" class="btn ghost" onclick="selCnpjs(true)">Marcar visíveis</button>
+        <button type="button" class="btn ghost" onclick="selCnpjs(false)">Limpar seleção</button>
+      </div>
+      <div class="hint" id="ac_escopo"></div>
     </div>
     <label class="fld" style="margin-top:12px">Observações / trecho da CCT (livre)
       <textarea id="ac_obs" placeholder="Cole aqui o trecho do acordo, cláusula de reajuste, etc."></textarea></label>
@@ -1224,10 +1254,21 @@ function populacao(acordo){
   const uf=normalizarUF(acordo.uf);
   const municipio=stripAcc(normalizarCidade(acordo.municipio));
   const sinds=(acordo.sinds||[]).map(s=>s.toUpperCase());
+  const cnpjs=new Set(acordo.cnpjsEmp||[]);
+  const colEmp=acordo.cnpjCol||"";
   return ST.cadastro.filter(f=>{
     if(uf && normalizarUF(f.uf)!==uf) return false;
     if(municipio && stripAcc(normalizarCidade(f.municipio))!==municipio) return false;
-    if(sinds.length){ const fs=String(f.sindicato).toUpperCase(); if(!sinds.some(s=>fs.includes(s)||s.includes(fs))) return false; }
+    if(sinds.length){
+      const fs=String(f.sindicato||"").trim().toUpperCase();
+      // v2.12: sindicato vazio na base NÃO entra em acordo com sindicato-alvo ("".includes casava com tudo)
+      if(!fs || !sinds.some(s=>fs.includes(s)||s.includes(fs))) return false;
+    }
+    if(cnpjs.size){
+      if(!colEmp) return false;
+      const k=chaveEmpresa(f._raw?f._raw[colEmp]:"", colEmp, acordo.cnpjModo);
+      if(!cnpjs.has(k)) return false;
+    }
     return true;
   });
 }
@@ -1272,8 +1313,12 @@ function novoAcordo(){
   });
   document.getElementById("cctHint").textContent="Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.";
   preencherSelectsAcordo([], "", "");
+  preencherCnpjsAcordo("", "completo", []);
+  preencherCopiarDe();
+  document.getElementById("copiarHint").textContent="Preenche todos os campos, exceto Identificador e Qtd. Nada é gravado antes de “Salvar acordo”.";
   renderFaixas(faixasVazias());
   atualizarPeriodoHint();
+  atualizarResumoEscopo();
   document.getElementById("editorAcordo").style.display="block";
   document.getElementById("editorAcordo").scrollIntoView({behavior:"smooth"});
 }
@@ -1289,7 +1334,7 @@ function editarAcordo(i){
   document.getElementById("ac_nome").value=a.nome||"";
   document.getElementById("ac_mes").value=a.mes;
   document.getElementById("ac_ano").value=a.ano;
-  document.getElementById("ac_reaj").value=a.reajuste!=null?(a.reajuste*100):"";
+  document.getElementById("ac_reaj").value=pctParaInput(a.reajuste);
   document.getElementById("ac_teto").value=a.teto==null?"":a.teto;
   document.getElementById("ac_piso").value=a.piso==null?"":a.piso;
   document.getElementById("ac_obs").value=a.obs||"";
@@ -1309,8 +1354,12 @@ function editarAcordo(i){
   document.getElementById("ac_assist").value=a.assistencia||"";
   document.getElementById("cctHint").textContent="Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.";
   preencherSelectsAcordo(a.sinds||[], a.uf||"", a.municipio||"");
+  preencherCnpjsAcordo(a.cnpjCol||"", a.cnpjModo||"completo", a.cnpjsEmp||[]);
+  preencherCopiarDe();
+  document.getElementById("copiarHint").textContent="Preenche todos os campos, exceto Identificador e Qtd. Nada é gravado antes de “Salvar acordo”.";
   renderFaixas(a.faixas.length?a.faixas:faixasVazias());
   atualizarPeriodoHint();
+  atualizarResumoEscopo();
   document.getElementById("editorAcordo").style.display="block";
   document.getElementById("editorAcordo").scrollIntoView({behavior:"smooth"});
 }
@@ -1329,6 +1378,180 @@ function atualizarCidadesAcordo(){
   const cidades=cidadesDisponiveis(document.getElementById("ac_uf").value);
   cid.innerHTML='<option value="">— todas —</option>'+cidades.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join("");
   if(cidades.some(x=>stripAcc(x)===stripAcc(anterior))) cid.value=anterior;
+  atualizarResumoEscopo();
+}
+/* ============================================================
+   v2.12 — FILTRO POR CNPJ / EMPRESA
+   Lê o CNPJ do _raw (não exige reimportar a base). O usuário escolhe
+   a coluna (sugerida automaticamente) e o agrupamento: CNPJ completo
+   (filial) ou raiz de 8 dígitos (empresa inteira).
+============================================================ */
+const CNPJ_ALIASES_PREF=["cnpj empresa","empresa - cnpj","cnpj da empresa","cnpj do empregador","empregador - cnpj",
+  "estabelecimento - cnpj","cnpj do estabelecimento","cnpj estabelecimento","cnpj"];
+const CNPJ_EXCLUIR=["sindic","cct","patronal","laboral","tomador","fornecedor"];
+const soDigitos=v=>String(v==null?"":v).replace(/\D/g,"");
+function colunasEmpresaCandidatas(){
+  const H=ST.cadHeaders||[];
+  const fora=s=>CNPJ_EXCLUIR.some(x=>s.includes(x));
+  const cnpj=H.filter(h=>{ const s=stripAcc(h); return s.includes("cnpj") && !fora(s); });
+  const outras=H.filter(h=>{ const s=stripAcc(h); return !cnpj.includes(h) && !fora(s) &&
+    (s.includes("empresa")||s.includes("estabelecimento")||s.includes("razao social")); });
+  return {cnpj, outras};
+}
+function colunaEmpresaPadrao(){
+  const {cnpj,outras}=colunasEmpresaCandidatas();
+  for(const a of CNPJ_ALIASES_PREF){ const h=cnpj.find(x=>stripAcc(x).trim()===a); if(h) return h; }
+  return cnpj[0]||outras[0]||"";
+}
+function chaveEmpresa(valor, col, modo){
+  if(!stripAcc(col).includes("cnpj")) return normalizarCidade(valor).toUpperCase(); // coluna textual (ex.: Empresa)
+  let d=soDigitos(valor);
+  if(!d) return "";
+  if(d.length>=12 && d.length<14) d=d.padStart(14,"0"); // Excel numérico perde zeros à esquerda
+  return modo==="raiz"? d.slice(0,8) : d;
+}
+function fmtCnpjChave(k){
+  k=String(k||"");
+  if(/^\d{14}$/.test(k)) return k.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5");
+  if(/^\d{8}$/.test(k)) return k.replace(/^(\d{2})(\d{3})(\d{3})$/,"$1.$2.$3")+" (raiz)";
+  return k;
+}
+function descrCnpjsAcordo(a){
+  if(!a||!(a.cnpjsEmp||[]).length) return "Todos";
+  return a.cnpjsEmp.map(fmtCnpjChave).join(" | ");
+}
+function colunaNomeEmpresa(colCnpj){
+  const H=ST.cadHeaders||[];
+  const pref=["empresa - nome","nome da empresa","empresa - razao social","razao social","empresa",
+    "estabelecimento - nome","nome estabelecimento","estabelecimento"];
+  for(const a of pref){ const h=H.find(x=>x!==colCnpj && stripAcc(x).trim()===a); if(h) return h; }
+  return "";
+}
+function empresasDisponiveis(col, modo){
+  if(!col) return [];
+  const colNome=colunaNomeEmpresa(col);
+  const m=new Map();
+  ST.cadastro.forEach(f=>{
+    const raw=f._raw||{};
+    const k=chaveEmpresa(raw[col], col, modo); if(!k) return;
+    const o=m.get(k)||{k, n:0, nomes:new Map()};
+    o.n++;
+    if(colNome){ const nm=String(raw[colNome]==null?"":raw[colNome]).trim(); if(nm) o.nomes.set(nm,(o.nomes.get(nm)||0)+1); }
+    m.set(k,o);
+  });
+  return [...m.values()].map(o=>{
+    const nomes=[...o.nomes.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+    return {k:o.k, n:o.n, nome:nomes[0]||"", maisNomes:Math.max(0,nomes.length-1)};
+  }).sort((a,b)=>a.k.localeCompare(b.k,"pt-BR",{numeric:true}));
+}
+function preencherCnpjsAcordo(col, modo, selecionados){
+  const sc=document.getElementById("ac_cnpjcol");
+  const {cnpj,outras}=colunasEmpresaCandidatas();
+  const atual=col||colunaEmpresaPadrao();
+  const opts=[...cnpj,...outras];
+  if(atual && !opts.includes(atual)) opts.unshift(atual); // coluna salva que não existe na base atual
+  const H=ST.cadHeaders||[];
+  sc.innerHTML=opts.length
+    ? opts.map(h=>`<option value="${esc(h)}" ${h===atual?"selected":""}>${esc(h)}${H.includes(h)?"":" (não está na base atual)"}</option>`).join("")
+    : '<option value="">— nenhuma coluna de CNPJ/empresa na base —</option>';
+  document.getElementById("ac_cnpjmodo").value=modo==="raiz"?"raiz":"completo";
+  document.getElementById("ac_cnpjbusca").value="";
+  montarOpcoesCnpj(selecionados||[]);
+}
+function montarOpcoesCnpj(selecionados){
+  const col=document.getElementById("ac_cnpjcol").value;
+  const modo=document.getElementById("ac_cnpjmodo").value;
+  const sel=new Set(selecionados||[]);
+  const lst=empresasDisponiveis(col,modo);
+  const presentes=new Set(lst.map(x=>x.k));
+  const orfaos=[...sel].filter(k=>!presentes.has(k)); // mantidos, mas sinalizados
+  document.getElementById("ac_cnpjs").innerHTML=
+    lst.map(o=>`<option value="${esc(o.k)}" ${sel.has(o.k)?"selected":""}>${esc(fmtCnpjChave(o.k))}${o.nome?" · "+esc(o.nome)+(o.maisNomes?" (+"+o.maisNomes+")":""):""} · ${o.n} pessoa(s)</option>`).join("")
+    +orfaos.map(k=>`<option value="${esc(k)}" selected>${esc(fmtCnpjChave(k))} · não encontrado na base atual</option>`).join("");
+  filtrarOpcoesCnpj();
+  atualizarResumoEscopo();
+}
+function trocarColunaCnpj(){ montarOpcoesCnpj([]); }
+function trocarModoCnpj(){
+  // converte a seleção: completo → raiz (8 primeiros dígitos); raiz → todas as filiais da raiz
+  const prev=[...document.getElementById("ac_cnpjs").selectedOptions].map(o=>o.value);
+  const modo=document.getElementById("ac_cnpjmodo").value;
+  let conv;
+  if(modo==="raiz") conv=[...new Set(prev.map(k=>/^\d{14}$/.test(k)?k.slice(0,8):k))];
+  else {
+    const raizes=new Set(prev.filter(k=>/^\d{8}$/.test(k)));
+    const todos=empresasDisponiveis(document.getElementById("ac_cnpjcol").value,"completo").map(x=>x.k);
+    conv=prev.filter(k=>!/^\d{8}$/.test(k)).concat(todos.filter(k=>raizes.has(k.slice(0,8))));
+  }
+  montarOpcoesCnpj(conv);
+}
+function filtrarOpcoesCnpj(){
+  const termos=parseTermos(document.getElementById("ac_cnpjbusca").value);
+  document.querySelectorAll("#ac_cnpjs option").forEach(o=>{
+    const txt=stripAcc(o.textContent+" "+o.value), dig=soDigitos(o.value);
+    o.hidden = termos.length>0 && !termos.every(t=>txt.includes(t) || (soDigitos(t).length>=2 && dig.includes(soDigitos(t))));
+  });
+}
+function selCnpjs(v){
+  document.querySelectorAll("#ac_cnpjs option").forEach(o=>{ if(!v) o.selected=false; else if(!o.hidden) o.selected=true; });
+  atualizarResumoEscopo();
+}
+// Prévia do escopo enquanto edita: população + sobreposição com outros acordos
+function atualizarResumoEscopo(){
+  const el=document.getElementById("ac_escopo"); if(!el) return;
+  if(!ST.cadastro.length){ el.textContent="Importe a Base de Dados para ver a prévia do escopo."; return; }
+  const a=lerAcordoDoFormulario();
+  const pop=populacao(a);
+  const nC=(a.cnpjsEmp||[]).length;
+  let html=`Prévia do escopo: <b>${pop.length.toLocaleString("pt-BR")}</b> pessoa(s) · ${nC? nC+" CNPJ(s) selecionado(s)" : "todos os CNPJs"} · UF ${esc(a.uf||"todas")} · cidade ${esc(a.municipio||"todas")} · ${(a.sinds||[]).length? a.sinds.length+" sindicato(s)" : "todos os sindicatos"}.`;
+  const ids=new Set(pop.map(f=>String(f.id_sonova)));
+  const sob=[];
+  ST.acordos.forEach((o,i)=>{
+    if(i===ST.edIndex) return;
+    const n=(RESULTS[o.id]||[]).filter(r=>ids.has(String(r.id))).length;
+    if(n) sob.push(o.id+" ("+n+")");
+  });
+  if(sob.length) html+=`<br><span style="color:var(--vinho)">⚠ Sobreposição: parte dessas pessoas já está em ${esc(sob.join(", "))}. Se salvar assim, o impacto delas será somado nos dois acordos.</span>`;
+  el.innerHTML=html;
+}
+/* ---------- v2.12 · Copiar dados de outro acordo ---------- */
+const pctParaInput=v=>(v==null||v===""||isNaN(+v))?"":String(+(+v*100).toFixed(6));
+function preencherCopiarDe(){
+  const s=document.getElementById("ac_copiarDe");
+  const lst=ST.acordos.map((a,i)=>({a,i})).filter(o=>o.i!==ST.edIndex).reverse();
+  s.innerHTML=lst.length
+    ? lst.map((o,j)=>`<option value="${o.i}">${j===0?"Último cadastrado — ":""}${esc(o.a.id)}${o.a.nome?" · "+esc(o.a.nome):""}</option>`).join("")
+    : '<option value="">— nenhum outro acordo cadastrado —</option>';
+}
+function copiarDeAcordo(idx){
+  const i = idx!=null ? idx : parseInt(document.getElementById("ac_copiarDe").value,10);
+  const a=ST.acordos[i]; if(!a){ alert("Nenhum acordo disponível para copiar."); return; }
+  if(ST.edIndex>=0 && !confirm(`Substituir os campos de "${ST.acordos[ST.edIndex].id}" pelos de "${a.id}"?\nO identificador atual é mantido.`)) return;
+  const set=(id,v)=>{ const el=document.getElementById(id); if(el) el.value=(v==null?"":v); };
+  set("ac_nome",a.nome); set("ac_cnpj",a.cnpj); set("ac_cnpj_patronal",a.cnpj_patronal);
+  set("ac_dbp",a.data_base_principal); set("ac_cct",a.cct_rotulo);
+  set("ac_mes",a.mes); set("ac_ano",a.ano); set("ac_reaj",pctParaInput(a.reajuste));
+  set("ac_teto",a.teto); set("ac_piso",a.piso); set("ac_obs",a.obs);
+  set("ac_atencao",a.atencao); set("ac_garcom",a.garantia_comissao); set("ac_he",a.he);
+  set("ac_abono",a.abono); set("ac_vr",a.vr); set("ac_vt",a.vt); set("ac_assist",a.assistencia);
+  document.getElementById("ac_reaplicar").checked=!!a.reaplicarAuto;
+  // Qtd não é copiada: fica vazia = calculada pela população do novo escopo
+  if(ST.edIndex<0) set("ac_qtd","");
+  preencherSelectsAcordo(a.sinds||[], a.uf||"", a.municipio||"");
+  preencherCnpjsAcordo(a.cnpjCol||"", a.cnpjModo||"completo", a.cnpjsEmp||[]);
+  const comFaixas=document.getElementById("ac_copiarFaixas").checked;
+  if(comFaixas) renderFaixas((a.faixas&&a.faixas.length)? a.faixas.map(f=>({...f})) : faixasVazias());
+  atualizarPeriodoHint();
+  atualizarResumoEscopo();
+  document.getElementById("copiarHint").innerHTML=`<b>Copiado de ${esc(a.id)}</b>${comFaixas?" (com tabela de avos)":" (sem tabela de avos)"}. `+
+    (ST.edIndex<0?"Informe o Identificador, ajuste o escopo (UF/cidade/sindicato/CNPJ) e salve.":"Confira e salve.")+
+    " Se mudar mês/ano da data-base, clique em “Gerar cortes pela data-base”.";
+  if(ST.edIndex<0) document.getElementById("ac_id").focus();
+}
+function duplicarAcordo(i){ novoAcordo(); copiarDeAcordo(i); }
+function novoAPartirDoUltimo(){
+  if(!ST.acordos.length){ alert("Ainda não há acordo cadastrado para copiar."); return; }
+  novoAcordo(); copiarDeAcordo(ST.acordos.length-1);
 }
 function faixasVazias(){ const arr=[]; for(let a=12;a>=0;a--) arr.push({avo:a,ini:null,fim:null,pct:0}); return arr; }
 function renderFaixas(faixas){
@@ -1337,7 +1560,7 @@ function renderFaixas(faixas){
     <td>${f.avo}</td>
     <td><input data-i="${i}" data-k="ini" value="${f.ini?fmtD(f.ini):""}" placeholder="dd/mm/aaaa"></td>
     <td><input data-i="${i}" data-k="fim" value="${f.fim?fmtD(f.fim):""}" placeholder="dd/mm/aaaa"></td>
-    <td><input data-i="${i}" data-k="pct" value="${f.pct!=null?(f.pct*100):""}" placeholder="%"></td>
+    <td><input data-i="${i}" data-k="pct" value="${f.pct!=null?pctParaInput(f.pct):""}" placeholder="%"></td>
   </tr>`).join("");
 }
 function lerFaixasDoDOM(){
@@ -1376,14 +1599,13 @@ function colarPct(){
   renderFaixas(faixas);
 }
 const round4=n=>Math.round(n*1e6)/1e6; // % com até 6 casas (ex.: 0,02625) — não perder precisão
-function salvarAcordo(){
-  const id=document.getElementById("ac_id").value.trim();
-  if(!id){ alert("Informe um identificador."); return; }
+function lerAcordoDoFormulario(){
   const sinds=[...document.getElementById("ac_sinds").selectedOptions].map(o=>o.value);
   const garcomRaw=document.getElementById("ac_garcom").value.trim();
   const qtdRaw=document.getElementById("ac_qtd").value.trim();
-  const a={
-    id, nome:document.getElementById("ac_nome").value.trim(),
+  const cnpjCol=document.getElementById("ac_cnpjcol").value||"";
+  return {
+    id:document.getElementById("ac_id").value.trim(), nome:document.getElementById("ac_nome").value.trim(),
     mes:+document.getElementById("ac_mes").value, ano:+document.getElementById("ac_ano").value,
     reajuste:parseNum(document.getElementById("ac_reaj").value)/100,
     teto: document.getElementById("ac_teto").value===""?null:parseMoeda(document.getElementById("ac_teto").value),
@@ -1391,6 +1613,10 @@ function salvarAcordo(){
     uf:document.getElementById("ac_uf").value,
     municipio:document.getElementById("ac_municipio").value,
     sinds,
+    // v2.12 — escopo por CNPJ/empresa
+    cnpjCol,
+    cnpjModo:document.getElementById("ac_cnpjmodo").value==="raiz"?"raiz":"completo",
+    cnpjsEmp: cnpjCol? [...document.getElementById("ac_cnpjs").selectedOptions].map(o=>o.value) : [],
     reaplicarAuto:document.getElementById("ac_reaplicar").checked,
     obs:document.getElementById("ac_obs").value, faixas:lerFaixasDoDOM(),
     // campos aba Aplicado
@@ -1407,14 +1633,53 @@ function salvarAcordo(){
     vt:document.getElementById("ac_vt").value,
     assistencia:document.getElementById("ac_assist").value,
   };
-  if(ST.edIndex>=0) ST.acordos[ST.edIndex]=a;
-  else {
-    if(ST.acordos.some(x=>x.id===id)){ alert("Já existe acordo com esse identificador."); return; }
-    ST.acordos.push(a);
-  }
+}
+// v2.12 — conferência de consistência antes de gravar (não bloqueia: pede confirmação)
+function validarAcordo(a){
+  const al=[], mm=String(a.mes).padStart(2,"0");
+  if(!(a.reajuste>0)) al.push("Reajuste base (%) vazio ou zero.");
+  const fx=(a.faixas||[]).filter(f=>f.avo>0);
+  const f12=(a.faixas||[]).find(f=>f.avo===12);
+  if(f12 && a.reajuste>0 && Math.abs((+f12.pct||0)-a.reajuste)>0.0000005)
+    al.push(`% do avo 12 (${fmtP(f12.pct)}) diferente do reajuste base (${fmtP(a.reajuste)}).`);
+  const semPct=fx.filter(f=>!(+f.pct>0)).map(f=>f.avo);
+  if(semPct.length===fx.length) al.push("Tabela de % por avo está zerada — use “% linear”, “% igual” ou cole os percentuais.");
+  else if(semPct.length) al.push("Avos com % zero: "+semPct.join(", ")+".");
+  const semData=fx.filter(f=>!f.ini||!f.fim).map(f=>f.avo);
+  if(semData.length) al.push("Avos sem datas de corte: "+semData.join(", ")+" — use “Gerar cortes pela data-base”.");
+  if(f12 && f12.fim && (f12.fim.getFullYear()!==a.ano-1 || f12.fim.getMonth()!==a.mes-1))
+    al.push(`Corte do avo 12 termina em ${fmtD(f12.fim)}, mas a data-base é ${mm}/${a.ano} (esperado em ${mm}/${a.ano-1}). Se copiou de outro acordo ou mudou o ano, gere os cortes de novo.`);
+  const m=String(a.data_base_principal||"").match(/^\s*\d{1,2}\s*\/\s*(\d{1,2})/);
+  if(m && +m[1]!==a.mes) al.push(`Data Base Principal (${a.data_base_principal}) não bate com o mês da data-base (${mm}).`);
+  if(a.piso!=null && a.teto!=null && a.teto<a.piso) al.push("Teto menor que o piso.");
+  if((a.cnpjsEmp||[]).length && !(ST.cadHeaders||[]).includes(a.cnpjCol)) al.push(`A coluna "${a.cnpjCol}" não existe na base importada — o filtro de CNPJ não vai encontrar ninguém.`);
+  if(ST.cadastro.length && populacao(a).length===0) al.push("Nenhuma pessoa da base entra no escopo (UF / cidade / sindicato / CNPJ).");
+  return al;
+}
+function renomearOverrides(de, para){
+  const ov=ST.overrides||{}, pre=de+"|";
+  Object.keys(ov).forEach(k=>{ if(k.startsWith(pre)){ ov[para+"|"+k.slice(pre.length)]=ov[k]; delete ov[k]; } });
+}
+function salvarAcordo(){
+  const a=lerAcordoDoFormulario();
+  if(!a.id){ alert("Informe um identificador."); return; }
+  const dup=ST.acordos.findIndex(x=>x.id===a.id);
+  if(dup>=0 && dup!==ST.edIndex){ alert("Já existe acordo com esse identificador."); return; }
+  const alertas=validarAcordo(a);
+  if(alertas.length && !confirm("Confira antes de salvar:\n\n• "+alertas.join("\n• ")+"\n\nSalvar assim mesmo?")) return;
+  if(ST.edIndex>=0){
+    const antigo=ST.acordos[ST.edIndex].id;
+    if(antigo!==a.id) renomearOverrides(antigo, a.id); // preserva conferidos/paradigmas/bases editadas
+    ST.acordos[ST.edIndex]=a;
+  } else ST.acordos.push(a);
   fecharEditor(); salvar(); recomputar(); renderTudo();
 }
-function excluirAcordo(i){ if(!confirm("Excluir acordo "+ST.acordos[i].id+"?"))return; ST.acordos.splice(i,1); salvar(); recomputar(); renderTudo(); }
+function excluirAcordo(i){
+  if(!confirm("Excluir acordo "+ST.acordos[i].id+"?"))return;
+  const pre=ST.acordos[i].id+"|"; const ov=ST.overrides||{};
+  Object.keys(ov).forEach(k=>{ if(k.startsWith(pre)) delete ov[k]; }); // remove ajustes órfãos
+  ST.acordos.splice(i,1); salvar(); recomputar(); renderTudo();
+}
 function fecharEditor(){ document.getElementById("editorAcordo").style.display="none"; ST.edIndex=-1; }
 
 function renderAcordos(){
@@ -1426,10 +1691,11 @@ function renderAcordos(){
     return `<div class="acordo-item">
       <div>
         <b>${esc(a.id)}</b> ${a.nome?'· '+esc(a.nome):''}<br>
-        <span class="meta">Data-base ${a.mes}/${a.ano} · escopo ${esc([a.uf,a.municipio].filter(Boolean).join(" / ")||"todas as localidades")} · reajuste ${fmtP(a.reajuste)} · ${a.teto==null?'sem teto':'teto '+fmtR(a.teto)} · ${a.piso==null?'sem piso':'piso '+fmtR(a.piso)} · pop. ${r.length} (${elig} elegíveis) · impacto ${fmtR(impacto)}</span>
+        <span class="meta">Data-base ${a.mes}/${a.ano} · escopo ${esc([a.uf,a.municipio].filter(Boolean).join(" / ")||"todas as localidades")} · CNPJ ${esc((a.cnpjsEmp||[]).length>3? a.cnpjsEmp.slice(0,3).map(fmtCnpjChave).join(", ")+" +"+(a.cnpjsEmp.length-3) : descrCnpjsAcordo(a).replace(/ \| /g,", "))} · reajuste ${fmtP(a.reajuste)} · ${a.teto==null?'sem teto':'teto '+fmtR(a.teto)} · ${a.piso==null?'sem piso':'piso '+fmtR(a.piso)} · pop. ${r.length} (${elig} elegíveis) · impacto ${fmtR(impacto)}</span>
       </div>
       <div>
         <button class="btn sec" onclick="editarAcordo(${i})">Editar</button>
+        <button class="btn ghost" onclick="duplicarAcordo(${i})" title="Novo acordo com os mesmos dados">Duplicar</button>
         <button class="btn del" onclick="excluirAcordo(${i})">Excluir</button>
       </div></div>`;
   }).join("");
@@ -1449,6 +1715,13 @@ function renderPainel(){
     ["População coberta",cobertos],
   ].map(k=>`<div class="kpi"><div class="v">${k[1].toLocaleString("pt-BR")}</div><div class="l">${k[0]}</div></div>`).join("")
    +`<div class="kpi accent"><div class="v">${fmtR(impacto)}</div><div class="l">Impacto mensal total</div></div>`;
+  // v2.12 — pessoas em mais de um acordo (impacto somado em dobro)
+  const cobre={}; const nomes={};
+  for(const id in RESULTS) RESULTS[id].forEach(r=>{ (cobre[r.id]=cobre[r.id]||new Set()).add(id); nomes[r.id]=r.nome; });
+  const dup=Object.keys(cobre).filter(k=>cobre[k].size>1);
+  document.getElementById("painelSobrepos").innerHTML = dup.length
+    ? `<div class="warn">⚠ <b>${dup.length}</b> pessoa(s) estão em mais de um acordo — o impacto delas está somado mais de uma vez. Ajuste o escopo (CNPJ / sindicato / cidade) ou exclua manualmente. Ex.: ${dup.slice(0,5).map(k=>esc((nomes[k]||k)+" ("+[...cobre[k]].join(", ")+")")).join(" · ")}${dup.length>5?" …":""}</div>`
+    : "";
   // impacto por acordo
   // v2.11 — mapa quadrado do Brasil
   renderMapa();
@@ -1765,7 +2038,7 @@ function montarApresAcordo(id){
   const fx=[...(a.faixas||[])].filter(f=>f.avo>0).sort((x,y)=>y.avo-x.avo);
   const top=rows.filter(r=>r.aplicacao>0).sort((x,y)=>y.aplicacao-x.aplicacao).slice(0,10);
   const extras=[["Garantia comissão",a.garantia_comissao],["HE",a.he],["Abono",a.abono],["VR",a.vr],["VT",a.vt],["Assistência",a.assistencia],
-    ["Datas alternativas / atenção",a.atencao],["CNPJ",a.cnpj],["CNPJ patronal",a.cnpj_patronal],["Sindicatos vinculados",(a.sinds||[]).join(" | ")],["Observações",a.obs]]
+    ["Datas alternativas / atenção",a.atencao],["CNPJ empresa (escopo)",(a.cnpjsEmp||[]).length?descrCnpjsAcordo(a):""],["CNPJ",a.cnpj],["CNPJ patronal",a.cnpj_patronal],["Sindicatos vinculados",(a.sinds||[]).join(" | ")],["Observações",a.obs]]
     .filter(x=>x[1]!=null&&String(x[1]).trim()!=="");
   const el=document.getElementById("apres");
   el.innerHTML=cabecalhoApres(esc(a.id), `${a.nome?esc(a.nome)+" · ":""}escopo ${esc(escopo)} · apuração ${fmtD(per.de)} a ${fmtD(per.ate)}${ufSel?" · recorte UF "+esc(ufSel):""}`)
@@ -1860,8 +2133,9 @@ function reordenarCols(cols, ctx){
   // reconstrói na ordem salva, descarta labels que não existem, acrescenta novos ao final
   const vistos=new Set();
   const result=[];
-  salvo.forEach(label=>{ if(mapa[label]){ result.push(mapa[label]); vistos.add(label); } });
-  cols.forEach(c=>{ if(!vistos.has(c[1])) result.push(c); });
+  salvo.forEach(label=>{ if(mapa[label]&&!vistos.has(label)){ result.push(mapa[label]); vistos.add(label); } });
+  // v2.12: colunas fora da ordem salva (ex.: ID, Nome, Sindicato) voltam à posição original — antes iam para o fim
+  cols.forEach((c,i)=>{ if(!vistos.has(c[1])){ result.splice(Math.min(i,result.length),0,c); vistos.add(c[1]); } });
   return result;
 }
 const COLS_CALC_BASE_FIM=[
@@ -1879,7 +2153,7 @@ const COLS_CALC_BASE_FIM=[
 // Constrói dinamicamente: fixas início + extras + fixas fim; depois reordena se o usuário salvou ordem
 function colsCalcAtivas(){
   const extras=(ST.colunasExtras&&ST.colunasExtras.calc)||[];
-  const colsExtras=extras.map(h=>["x_"+h,h,r=>(r.raw&&r.raw[h]!=null)?String(r.raw[h]):""]);
+  const colsExtras=extras.map(h=>["x_"+h,h,r=>(r.raw&&r.raw[h]!=null)?esc(String(r.raw[h])):""]);
   const cols=COLS_CALC_BASE_INICIO.concat(colsExtras,COLS_CALC_BASE_FIM);
   return reordenarCols(cols,"calc");
 }
@@ -1954,7 +2228,7 @@ function filtrarPend(tipo){
 ============================================================ */
 function colsConAtivas(){
   const extras=(ST.colunasExtras&&ST.colunasExtras.con)||[];
-  const colsExtras=extras.map(h=>["x_"+h,h,r=>(r.raw&&r.raw[h]!=null)?String(r.raw[h]):""]);
+  const colsExtras=extras.map(h=>["x_"+h,h,r=>(r.raw&&r.raw[h]!=null)?esc(String(r.raw[h])):""]);
   const cols=[["acordoId","Acordo"]].concat(COLS_CALC_BASE_INICIO,colsExtras,COLS_CALC_BASE_FIM);
   return reordenarCols(cols,"con");
 }
@@ -2029,7 +2303,7 @@ function desenharTabela(tblId, cols, rows, ctx){
     const chave=chaveSelecaoLinha(ctx,r,i);
     cls+=classeLinhaSelecionada(ctx,chave);
     return `<tr class="${cls}" data-row-key="${esc(chave)}" onclick="cliqueSelecionarLinha(event,this,'${ctx}')" ondblclick='cancelarCliqueLinha();abrirDetalhe(${i},"${ctx}")'>`+cols.map(c=>{
-    const val=c[2]?c[2](r):r[c[0]];
+    const val=c[2]?c[2](r):esc(r[c[0]]);
     return `<td class="${c[3]||''}">${val==null?"":val}</td>`;
   }).join("")+"</tr>"; }).join("");
   LAST_ROWS[ctx]=rows;
@@ -2410,6 +2684,7 @@ const EXP_SPEC_ACORDO=[
   {h:"% Reajuste acordo",   v:r=>{const a=acordoPorId(r.acordoId); return a&&a.reajuste!=null?a.reajuste:"";}},
   {h:"Piso acordo",         v:r=>{const a=acordoPorId(r.acordoId); return a&&a.piso!=null&&a.piso!==""?+a.piso:"Sem piso";}},
   {h:"Teto acordo",         v:r=>{const a=acordoPorId(r.acordoId); return a&&a.teto!=null&&a.teto!==""?+a.teto:"Sem teto";}},
+  {h:"CNPJ empresa (escopo)", v:r=>descrCnpjsAcordo(acordoPorId(r.acordoId))},
   {h:"Enquadrado no piso",  v:r=>r.enquad!=null?"Sim":""},
 ];
 function estiloLinha(r){ // espelha a pintura da tela
@@ -2599,18 +2874,18 @@ function exportarPacoteXLSX(rows, nome, filtros){
   const totalS=statsLinhas(rows);
 
   // 1) Resumo Acordos — parâmetros + totais por acordo
-  const headA=["Acordo","Sindicato","UF escopo","Cidade escopo","Sindicatos vinculados","Data-base","Período apuração",
+  const headA=["Acordo","Sindicato","UF escopo","Cidade escopo","CNPJ empresa escopo","Sindicatos vinculados","Data-base","Período apuração",
     "% Reajuste","Piso","Teto","% Menor faixa","% Maior faixa","Reaplicar auto"].concat(HEAD_STATS);
-  const fmtA=["txt","txt","txt","txt","txt","txt","txt","pct","mon","mon","pct","pct","txt"].concat(FMT_STATS);
+  const fmtA=["txt","txt","txt","txt","txt","txt","txt","txt","pct","mon","mon","pct","pct","txt"].concat(FMT_STATS);
   const bodyA=acordos.map(a=>{
     const per=periodoAcordo(a); const pcts=(a.faixas||[]).map(f=>+f.pct||0).filter(v=>v>0);
-    return [a.id, a.nome||"", a.uf||"Todas", a.municipio||"Todas", (a.sinds||[]).join(" | "), dataBaseTxt(a),
+    return [a.id, a.nome||"", a.uf||"Todas", a.municipio||"Todas", descrCnpjsAcordo(a), (a.sinds||[]).join(" | "), dataBaseTxt(a),
       fmtD(per.de)+" a "+fmtD(per.ate), a.reajuste==null?"":a.reajuste,
       a.piso==null||a.piso===""?"Sem piso":+a.piso, a.teto==null||a.teto===""?"Sem teto":+a.teto,
       pcts.length?Math.min(...pcts):"", pcts.length?Math.max(...pcts):"", a.reaplicarAuto?"Sim":"Não"]
       .concat(linhaStatsExcel(statsLinhas(porAc[a.id]||[])));
   });
-  const totA=["TOTAL",acordos.length+" acordo(s)","","","","","","","","","","",""].concat(linhaStatsExcel(totalS));
+  const totA=["TOTAL",acordos.length+" acordo(s)","","","","","","","","","","","",""].concat(linhaStatsExcel(totalS));
   XLSX.utils.book_append_sheet(wb, sheetResumo([headA,...bodyA,totA], fmtA, {total:true}), "Resumo Acordos");
 
   // 2) Consolidado — linha a linha com parâmetros do acordo + TOTAL (SUBTOTAL)
@@ -2645,7 +2920,7 @@ function exportarPacoteXLSX(rows, nome, filtros){
   const d=new Date();
   const filt=[["Campo","Valor"],["Gerado em",fmtD(d)+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")]]
     .concat(filtros||[]).concat([["Linhas exportadas",rows.length],["Acordos no recorte",acordos.length],
-      ["Impacto mensal total",totalS.impacto],["Ferramenta","Aplicador de Dissídio / CCT v2.11"],["Assinatura","Anderson Marinho | Igarapé Digital"]]);
+      ["Impacto mensal total",totalS.impacto],["Ferramenta","Aplicador de Dissídio / CCT v2.12"],["Assinatura","Anderson Marinho | Igarapé Digital"]]);
   const fmtFi=["txt","txt"];
   const wsF=sheetResumo(filt, fmtFi, {larguras:[24,60], semFiltro:true});
   const idxImp=filt.findIndex(l=>l[0]==="Impacto mensal total");
