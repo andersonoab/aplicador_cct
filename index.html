@@ -109,6 +109,14 @@ table.data tbody tr.rowSelected td:last-child{border-right:2px solid #0083CA}
 .acordo-item .meta{font-size:12px;color:var(--txt2)}
 /* ---------- modal ---------- */
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,30,50,.45);z-index:50;align-items:center;justify-content:center}
+#modalBg{z-index:60} /* v2.13: detalhe/drill abre por cima da apresentação */
+.modal.wide{max-width:1040px}
+.kpi.dbl{cursor:zoom-in}.kpi.dbl:hover{border-color:var(--azul)}
+.acordo-item{cursor:default}
+.rawgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;max-height:34vh;overflow:auto;margin-top:6px}
+.rawgrid div{font-size:12px;border-bottom:1px dashed #E2E8ee;padding:3px 0;word-break:break-word}
+.rawgrid b{display:block;color:var(--txt2);font-weight:400;font-size:10.5px}
+.sec-t{font-family:'Rufina',serif;color:var(--azul-esc);font-size:14px;margin:16px 0 6px}
 .modal-bg.on{display:flex}
 .modal{background:#fff;border-radius:12px;max-width:640px;width:92%;max-height:86vh;overflow:auto;padding:22px;border-top:6px solid var(--azul)}
 .modal h3{margin:0 0 4px;color:var(--azul-esc)}
@@ -214,7 +222,7 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
 <div class="appbar">
   <div>
     <h1>Aplicador de Dissídio / CCT</h1>
-<div class="sub"><b>v2.12</b></div>
+    <div class="sub"><b>v2.13</b></div>
   </div>
   <div class="logo">Igarapé Digital</div>
   <svg class="wave" viewBox="0 0 1200 20" preserveAspectRatio="none"><path d="M0 12 Q150 2 300 12 T600 12 T900 12 T1200 12 V20 H0 Z" fill="#fff"/></svg>
@@ -299,7 +307,7 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
     <div class="row-flex" style="margin-bottom:10px">
       <button class="btn primary" onclick="document.getElementById('impCCT').click()">📄 Importar CCT (PDF) → sugerir % / data-base / piso</button>
       <input type="file" id="impCCT" accept=".pdf" style="display:none" onchange="importarCCT(event)">
-    <span class="hint" id="cctHint">Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.</span>
+      <span class="hint" id="cctHint">Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.</span>
     </div>
     <div class="row-flex" style="margin-bottom:10px">
       <label class="fld" style="min-width:300px">Copiar dados de um acordo já cadastrado
@@ -343,7 +351,7 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
       <label class="fld">UF-alvo (vazio = todas)
         <select id="ac_uf" onchange="atualizarCidadesAcordo()"></select></label>
       <label class="fld">Cidade-alvo (vazio = todas da UF)
-          <select id="ac_municipio" onchange="atualizarResumoEscopo()"></select></label>
+        <select id="ac_municipio" onchange="atualizarResumoEscopo()"></select></label>
       <label class="fld" style="justify-content:flex-end">Replicação
         <span><input type="checkbox" id="ac_reaplicar"> reaplicar promoções do período automaticamente</span></label>
     </div>
@@ -693,6 +701,8 @@ const MAP_CAD={
   desligamento:["data de desligamento","desligamento"],
   transf_tipo:["tipo"],
   transf_data:["data da transferência","data da transferencia"],
+  matricula:["matrícula","matricula"],
+  empresa_cod:["empresa - código","empresa - codigo","código empresa","codigo empresa"],
 };
 const MAP_HIST={
   id_sonova:["id sonova","id_sonova"],
@@ -941,6 +951,7 @@ function importar(ev, tipo){
     if(tipo==="cadastro") lerCadastro(aoa);
     else lerHist(aoa);
     salvar(); recomputar(); renderTudo();
+    mostrarRelatorioImport();
     setTab(tipo==="cadastro"?"base":"hists");
   };
   r.readAsArrayBuffer(file); ev.target.value="";
@@ -955,6 +966,8 @@ function lerCSV(arrayBuffer){
     text = ruins>3 ? new TextDecoder("windows-1252").decode(bytes) : u;
   }catch(_){ text=new TextDecoder("windows-1252").decode(bytes); }
   text=text.replace(/^\uFEFF/,"");
+  // v2.13: o export ADP traz "JOSÉ" com o byte 0x90 (É no CP850); no Windows-1252 vira caractere de controle
+  text=text.replace(/\u0090/g,"É");
   const l0=(text.split(/\r?\n/)[0]||"");
   const conta=d=> l0.split(d).length-1;
   const delim=[[";",conta(";")],["\t",conta("\t")],[",",conta(",")]].sort((a,b)=>b[1]-a[1])[0][0];
@@ -994,13 +1007,28 @@ function lerCadastro(aoa){
   const seen=new Set(); const headers=[];
   H.forEach(h=>{ const hh=String(h==null?"":h).trim(); if(!hh||seen.has(hh)) return; seen.add(hh); headers.push(hh); });
   ST.cadHeaders=headers;
-  const out=[];
+  const out=[], vistosId=new Set();
+  const info={tipo:"Base de Dados", lidas:0, semId:[], ignoradas:[], dup:[]};
   for(let i=hr+1;i<aoa.length;i++){
     const row=aoa[i]; if(!row) continue;
-    const id=c.id_sonova>=0?String(row[c.id_sonova]).trim():"";
-    if(!id||id==="0"||id==="undefined") continue;
+    if(!row.some(v=>String(v==null?"":v).trim()!=="")) continue; // linha totalmente vazia (fim do CSV)
+    info.lidas++;
+    let id=c.id_sonova>=0?String(row[c.id_sonova]==null?"":row[c.id_sonova]).trim():"";
+    if(id==="0"||id==="undefined") id="";
+    let semId=false;
+    if(!id){
+      // v2.13: admissões recentes ainda sem ID Sonova — antes eram descartadas em silêncio.
+      // Chave provisória = Empresa + Matrícula (única por empresa no ADP).
+      const mat=c.matricula>=0?String(row[c.matricula]==null?"":row[c.matricula]).trim():"";
+      const emp=c.empresa_cod>=0?String(row[c.empresa_cod]==null?"":row[c.empresa_cod]).trim():"";
+      const nm=c.nome>=0?String(row[c.nome]||"").trim():"";
+      if(!mat){ info.ignoradas.push("linha "+(i+1)+(nm?" ("+nm+")":"")); continue; }
+      id="MAT-"+(emp?emp+"-":"")+mat; semId=true;
+      info.semId.push(nm+" → "+id);
+    }
+    if(vistosId.has(id)) info.dup.push(id); vistosId.add(id);
     const f={
-      id_sonova:id,
+      id_sonova:id, semIdSonova:semId,
       nome:c.nome>=0?String(row[c.nome]||"").trim():"",
       cpf:c.cpf>=0?String(row[c.cpf]||"").trim():"",
       uf:c.uf>=0?normalizarUF(row[c.uf]):"",
@@ -1027,6 +1055,8 @@ function lerCadastro(aoa){
     out.push(f);
   }
   ST.cadastro=out;
+  info.carregadas=out.length;
+  IMPORT_INFO=info;
   garantirColunasPadrao();
 }
 /* Semeia padrões: calc não tocado → Admissão/Função/Chefia.
@@ -1064,6 +1094,7 @@ function garantirColunasPadrao(){
   }
 }
 function lerHist(aoa){
+  let histIgn=0;
   const hr=acharLinhaHeader(aoa, MAP_HIST.id_sonova.concat(MAP_HIST.motivo));
   const H=aoa[hr]||[]; const c={}; for(const k in MAP_HIST) c[k]=acharCol(H,MAP_HIST[k]);
   // headers originais únicos
@@ -1074,7 +1105,7 @@ function lerHist(aoa){
   for(let i=hr+1;i<aoa.length;i++){
     const row=aoa[i]; if(!row) continue;
     const id=c.id_sonova>=0?String(row[c.id_sonova]).trim():"";
-    if(!id||id==="0") continue;
+    if(!id||id==="0"||id==="undefined"){ if(row.some(v=>String(v==null?"":v).trim()!=="")) histIgn++; continue; }
     const dh=c.data_hist>=0?parseData(row[c.data_hist]):null;
     const raw={};
     H.forEach((h,idx)=>{
@@ -1098,6 +1129,7 @@ function lerHist(aoa){
     });
   }
   ST.hist=out;
+  IMPORT_INFO={tipo:"Hist. Salarial", lidas:out.length+histIgn, carregadas:out.length, semId:[], ignoradas:histIgn?[histIgn+" linha(s) sem ID Sonova (o histórico é cruzado pelo ID)"]:[], dup:[]};
   garantirColunasPadrao();
 }
 
@@ -1261,7 +1293,7 @@ function populacao(acordo){
     if(municipio && stripAcc(normalizarCidade(f.municipio))!==municipio) return false;
     if(sinds.length){
       const fs=String(f.sindicato||"").trim().toUpperCase();
-      // v2.12: sindicato vazio na base NÃO entra em acordo com sindicato-alvo ("".includes casava com tudo)
+      // v2.12: sindicato vazio NÃO entra em acordo com sindicato-alvo ("".includes casava com tudo)
       if(!fs || !sinds.some(s=>fs.includes(s)||s.includes(fs))) return false;
     }
     if(cnpjs.size){
@@ -1386,6 +1418,7 @@ function atualizarCidadesAcordo(){
    a coluna (sugerida automaticamente) e o agrupamento: CNPJ completo
    (filial) ou raiz de 8 dígitos (empresa inteira).
 ============================================================ */
+let SOBREPOS_IDS=new Set();
 const CNPJ_ALIASES_PREF=["cnpj empresa","empresa - cnpj","cnpj da empresa","cnpj do empregador","empregador - cnpj",
   "estabelecimento - cnpj","cnpj do estabelecimento","cnpj estabelecimento","cnpj"];
 const CNPJ_EXCLUIR=["sindic","cct","patronal","laboral","tomador","fornecedor"];
@@ -1674,6 +1707,7 @@ function salvarAcordo(){
   } else ST.acordos.push(a);
   fecharEditor(); salvar(); recomputar(); renderTudo();
 }
+
 function excluirAcordo(i){
   if(!confirm("Excluir acordo "+ST.acordos[i].id+"?"))return;
   const pre=ST.acordos[i].id+"|"; const ov=ST.overrides||{};
@@ -1688,7 +1722,7 @@ function renderAcordos(){
   box.innerHTML=ST.acordos.map((a,i)=>{
     const r=RESULTS[a.id]||[]; const elig=r.filter(x=>x.elegivel).length;
     const impacto=r.reduce((s,x)=>s+(x.aplicacao||0),0);
-    return `<div class="acordo-item">
+    return `<div class="acordo-item" title="Duplo-clique: visão de apresentação" ondblclick="if(!event.target.closest('button'))abrirApresAcordo('${esc(a.id)}')">
       <div>
         <b>${esc(a.id)}</b> ${a.nome?'· '+esc(a.nome):''}<br>
         <span class="meta">Data-base ${a.mes}/${a.ano} · escopo ${esc([a.uf,a.municipio].filter(Boolean).join(" / ")||"todas as localidades")} · CNPJ ${esc((a.cnpjsEmp||[]).length>3? a.cnpjsEmp.slice(0,3).map(fmtCnpjChave).join(", ")+" +"+(a.cnpjsEmp.length-3) : descrCnpjsAcordo(a).replace(/ \| /g,", "))} · reajuste ${fmtP(a.reajuste)} · ${a.teto==null?'sem teto':'teto '+fmtR(a.teto)} · ${a.piso==null?'sem piso':'piso '+fmtR(a.piso)} · pop. ${r.length} (${elig} elegíveis) · impacto ${fmtR(impacto)}</span>
@@ -1709,18 +1743,19 @@ function renderPainel(){
   let cobertos=0, impacto=0;
   for(const id in RESULTS){ cobertos+=RESULTS[id].length; impacto+=RESULTS[id].reduce((s,x)=>s+(x.aplicacao||0),0); }
   document.getElementById("kpis").innerHTML=[
-    ["Funcionários na base",cad.length],
-    ["Elegíveis (não estagiários)",elig],
-    ["Acordos cadastrados",ST.acordos.length],
-    ["População coberta",cobertos],
-  ].map(k=>`<div class="kpi"><div class="v">${k[1].toLocaleString("pt-BR")}</div><div class="l">${k[0]}</div></div>`).join("")
-   +`<div class="kpi accent"><div class="v">${fmtR(impacto)}</div><div class="l">Impacto mensal total</div></div>`;
+    ["Funcionários na base",cad.length,"base"],
+    ["Elegíveis (não estagiários)",elig,"eleg"],
+    ["Acordos cadastrados",ST.acordos.length,"acordos"],
+    ["População coberta",cobertos,"cob"],
+  ].map(k=>`<div class="kpi dbl" title="Duplo-clique: ver as linhas" ondblclick="drillPainel('${k[2]}')"><div class="v">${k[1].toLocaleString("pt-BR")}</div><div class="l">${k[0]}</div></div>`).join("")
+   +`<div class="kpi accent dbl" title="Duplo-clique: ver quem tem aumento" ondblclick="drillPainel('imp')"><div class="v">${fmtR(impacto)}</div><div class="l">Impacto mensal total</div></div>`;
   // v2.12 — pessoas em mais de um acordo (impacto somado em dobro)
   const cobre={}; const nomes={};
   for(const id in RESULTS) RESULTS[id].forEach(r=>{ (cobre[r.id]=cobre[r.id]||new Set()).add(id); nomes[r.id]=r.nome; });
   const dup=Object.keys(cobre).filter(k=>cobre[k].size>1);
+  SOBREPOS_IDS=new Set(dup);
   document.getElementById("painelSobrepos").innerHTML = dup.length
-    ? `<div class="warn">⚠ <b>${dup.length}</b> pessoa(s) estão em mais de um acordo — o impacto delas está somado mais de uma vez. Ajuste o escopo (CNPJ / sindicato / cidade) ou exclua manualmente. Ex.: ${dup.slice(0,5).map(k=>esc((nomes[k]||k)+" ("+[...cobre[k]].join(", ")+")")).join(" · ")}${dup.length>5?" …":""}</div>`
+    ? `<div class="warn" title="Duplo-clique: ver as linhas" ondblclick="drillPainel('sobrepos')" style="cursor:pointer">⚠ <b>${dup.length}</b> pessoa(s) estão em mais de um acordo — o impacto delas está somado mais de uma vez. Ajuste o escopo (CNPJ / sindicato / cidade) ou exclua manualmente. Ex.: ${dup.slice(0,5).map(k=>esc((nomes[k]||k)+" ("+[...cobre[k]].join(", ")+")")).join(" · ")}${dup.length>5?" …":""}</div>`
     : "";
   // impacto por acordo
   // v2.11 — mapa quadrado do Brasil
@@ -1937,7 +1972,7 @@ function chartBarH(canvasId, labels, data, cor, fmt){
 }
 // Dispersão salário × aumento com linha de tendência (MQO) e anomalias (|resíduo| > 2σ)
 function chartDispersao(canvasId, rows){
-  const pts=rows.filter(r=>r.elegivel&&r.salAtual>0).map(r=>({x:+r.salAtual,y:+r.aplicacao||0,nome:r.nome,acordo:r.acordoId}));
+  const pts=rows.filter(r=>r.elegivel&&r.salAtual>0).map(r=>({x:+r.salAtual,y:+r.aplicacao||0,nome:r.nome,acordo:r.acordoId,_row:r}));
   const n=pts.length; let trend=[], normais=pts, anom=[];
   if(n>=3){
     const mx=pts.reduce((s,p)=>s+p.x,0)/n, my=pts.reduce((s,p)=>s+p.y,0)/n;
@@ -1959,12 +1994,14 @@ function chartDispersao(canvasId, rows){
         tooltip:{callbacks:{label:ctx=>{const p=ctx.raw; return p.nome? ` ${p.nome} · ${fmtR(p.x)} → +${fmtR(p.y)}` : " tendência";}}}},
       scales:{x:{title:{display:true,text:"Salário atual (R$)",font:CHART_FONT},ticks:{color:"#646464",font:CHART_FONT},grid:{color:"#EEF3F7"}},
               y:{title:{display:true,text:"Aumento (R$)",font:CHART_FONT},ticks:{color:"#646464",font:CHART_FONT},grid:{color:"#EEF3F7"}}}}});
-  APRES.charts.push(c); return {n, anom:anom.length};
+  APRES.charts.push(c);
+  dblChart(c,(i,p)=>{ if(p&&p._row) abrirDetalheRow(p._row,false); });
+  return {n, anom:anom.length};
 }
-function tabelaMiniHTML(head, linhas, numCols){
+function tabelaMiniHTML(head, linhas, numCols, onDbl){
   numCols=new Set(numCols||[]);
   return `<div class="tablewrap" style="max-height:290px"><table class="data"><thead><tr>${head.map((h,i)=>`<th class="${numCols.has(i)?"num":""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>`+
-    (linhas.length? linhas.map(l=>`<tr>${l.map((v,i)=>`<td class="${numCols.has(i)?"num":""}">${esc(v)}</td>`).join("")}</tr>`).join("")
+    (linhas.length? linhas.map((l,li)=>`<tr${onDbl?` title="Duplo-clique: detalhar" ondblclick="${onDbl(li)}"`:""}>${l.map((v,i)=>`<td class="${numCols.has(i)?"num":""}">${esc(v)}</td>`).join("")}</tr>`).join("")
                   : `<tr><td colspan="${head.length}" class="empty">Sem dados.</td></tr>`)+`</tbody></table></div>`;
 }
 
@@ -1985,6 +2022,7 @@ function montarApresUF(uf){
   // por cidade (top 10)
   const porCid={}; o.rows.forEach(r=>{const c=r.municipio||"(sem cidade)"; porCid[c]=(porCid[c]||0)+(+r.aplicacao||0);});
   const cids=Object.entries(porCid).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  APRES.acs=acs;
   const el=document.getElementById("apres");
   el.innerHTML=cabecalhoApres(`${esc(uf)} · ${esc(UF_NOMES[uf]||"")}`,
       `${o.nAcordos} acordo(s) · ${o.cidades.size} município(s) · ${o.pop} pessoa(s) na população coberta`)
@@ -1999,10 +2037,12 @@ function montarApresUF(uf){
         <div class="card"><h3>Parâmetros dos acordos na UF</h3>${tabelaMiniHTML(
           ["Acordo","Data-base","% Reaj.","Piso","Teto","Pop.","Impacto"],
           acs.map(x=>[x.id, dataBaseTxt(x.a), x.a?fmtP(x.a.reajuste):"", x.a&&x.a.piso!=null?fmtR(x.a.piso):"—", x.a&&x.a.teto!=null?fmtR(x.a.teto):"—", x.s.pop, fmtR(x.s.impacto)]),
-          [2,3,4,5,6])}</div>
+          [2,3,4,5,6], i=>`abrirApresAcordo(APRES.acs[${i}].id)`)}</div>
       </div></div>`+rodapeApres();
-  chartBarH("apC1", acs.map(x=>x.id.length>38?x.id.slice(0,36)+"…":x.id), acs.map(x=>x.s.impacto), "#0083CA", fmtCurtoR);
-  chartBarH("apC2", cids.map(c=>c[0]), cids.map(c=>round2(c[1])), "#005A64", fmtCurtoR);
+  const c1=chartBarH("apC1", acs.map(x=>x.id.length>38?x.id.slice(0,36)+"…":x.id), acs.map(x=>x.s.impacto), "#0083CA", fmtCurtoR);
+  dblChart(c1,i=>{ if(acs[i]) abrirApresAcordo(acs[i].id); });
+  const c2=chartBarH("apC2", cids.map(c=>c[0]), cids.map(c=>round2(c[1])), "#005A64", fmtCurtoR);
+  dblChart(c2,i=>{ const cid=cids[i]&&cids[i][0]; if(cid) abrirDrill(`${uf} · ${cid}`, o.rows.filter(r=>(r.municipio||"(sem cidade)")===cid)); });
   const d=chartDispersao("apC3", o.rows);
   document.getElementById("apC3h").textContent=`${d.n} elegíveis plotados · ${d.anom} fora da tendência (resíduo > 2σ, em vinho).`;
 }
@@ -2027,16 +2067,10 @@ function montarApresAcordo(id){
   const escopo=[a.uf,a.municipio].filter(Boolean).join(" / ")||"todas as localidades";
   // composição da população
   const comp={"Sal. nominal":0,"Base do acordo (teto)":0,"Enquadrado no piso":0,"Base editada":0,"Sem aumento":0,"Inelegível":0};
-  rows.forEach(r=>{
-    if(!r.elegivel) comp["Inelegível"]++;
-    else if(!(r.aplicacao>0)) comp["Sem aumento"]++;
-    else if(r.enquad!=null) comp["Enquadrado no piso"]++;
-    else if(r.baseEditada) comp["Base editada"]++;
-    else if(r.acimaTeto) comp["Base do acordo (teto)"]++;
-    else comp["Sal. nominal"]++;
-  });
+  rows.forEach(r=>{ comp[catComposicao(r)]++; });
   const fx=[...(a.faixas||[])].filter(f=>f.avo>0).sort((x,y)=>y.avo-x.avo);
   const top=rows.filter(r=>r.aplicacao>0).sort((x,y)=>y.aplicacao-x.aplicacao).slice(0,10);
+  APRES.top=top;
   const extras=[["Garantia comissão",a.garantia_comissao],["HE",a.he],["Abono",a.abono],["VR",a.vr],["VT",a.vt],["Assistência",a.assistencia],
     ["Datas alternativas / atenção",a.atencao],["CNPJ empresa (escopo)",(a.cnpjsEmp||[]).length?descrCnpjsAcordo(a):""],["CNPJ",a.cnpj],["CNPJ patronal",a.cnpj_patronal],["Sindicatos vinculados",(a.sinds||[]).join(" | ")],["Observações",a.obs]]
     .filter(x=>x[1]!=null&&String(x[1]).trim()!=="");
@@ -2051,7 +2085,7 @@ function montarApresAcordo(id){
         <div class="card"><h3>Composição da população</h3><div class="chartbox"><canvas id="apA2"></canvas></div></div>
         <div class="card"><h3>Dispersão: salário atual × aumento</h3><div class="chartbox"><canvas id="apA3"></canvas></div><div class="hint" id="apA3h"></div></div>
         <div class="card"><h3>Maiores aumentos</h3>${tabelaMiniHTML(["Nome","Cidade","Sal. atual","Sal. final","Aumento"],
-          top.map(r=>[r.nome,r.municipio||"",fmtR(r.salAtual),fmtR(r.salFinal),fmtR(r.aplicacao)]),[2,3,4])}</div>
+          top.map(r=>[r.nome,r.municipio||"",fmtR(r.salAtual),fmtR(r.salFinal),fmtR(r.aplicacao)]),[2,3,4], i=>`abrirDetalheRow(APRES.top[${i}],false)`)}</div>
       </div>`
     +(extras.length? `<div class="card" style="margin-top:16px"><h3>Demais cláusulas cadastradas</h3><div class="kv">${extras.map(x=>`<div><b>${esc(x[0])}</b>${esc(typeof x[1]==="number"?fmtR(x[1]):x[1])}</div>`).join("")}</div></div>`:"")
     +`</div>`+rodapeApres();
@@ -2060,12 +2094,14 @@ function montarApresAcordo(id){
     options:{maintainAspectRatio:false, plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>" "+c.raw.toLocaleString("pt-BR")+"%"}}},
       scales:{x:{ticks:{font:CHART_FONT,color:"#646464"},grid:{display:false}},y:{ticks:{font:CHART_FONT,color:"#646464",callback:v=>v+"%"},grid:{color:"#EEF3F7"}}}}});
   APRES.charts.push(cA1);
+  dblChart(cA1,i=>{ const f=fx[i]; if(f) abrirDrill(`${a.id} · ${f.avo}/12 avos`, rows.filter(r=>r.elegivel&&r.avos===f.avo)); });
   const labs=Object.keys(comp).filter(k=>comp[k]>0);
   const cores={"Sal. nominal":"#0083CA","Base do acordo (teto)":"#8C321E","Enquadrado no piso":"#005A64","Base editada":"#B8860B","Sem aumento":"#8A8A8A","Inelegível":"#7D0041"};
   const cA2=new Chart(document.getElementById("apA2"),{type:"doughnut",
     data:{labels:labs, datasets:[{data:labs.map(k=>comp[k]), backgroundColor:labs.map(k=>cores[k]), borderColor:"#fff", borderWidth:2}]},
     options:{maintainAspectRatio:false, cutout:"58%", plugins:{legend:{position:"right",labels:{font:CHART_FONT,color:"#333333",boxWidth:12}}}}});
   APRES.charts.push(cA2);
+  dblChart(cA2,i=>{ const k=labs[i]; if(k) abrirDrill(`${a.id} · ${k}`, rows.filter(r=>catComposicao(r)===k)); });
   const d=chartDispersao("apA3", rows);
   document.getElementById("apA3h").textContent=`${d.n} elegíveis plotados · ${d.anom} fora da tendência (resíduo > 2σ, em vinho).`;
 }
@@ -2186,9 +2222,9 @@ function renderCalculo(){
   const elig=rows.filter(r=>r.elegivel).length, up=rows.filter(r=>r.aplicacao>0).length;
   const im=rows.reduce((s,r)=>s+(r.aplicacao||0),0);
   document.getElementById("calcKpis").innerHTML=[
-    ["Linhas",rows.length],["Elegíveis",elig],["Com aumento",up],
-  ].map(k=>`<div class="kpi"><div class="v">${k[1]}</div><div class="l">${k[0]}</div></div>`).join("")
-   +`<div class="kpi accent"><div class="v">${fmtR(im)}</div><div class="l">Impacto (filtro atual)</div></div>`;
+    ["Linhas",rows.length,"todas"],["Elegíveis",elig,"eleg"],["Com aumento",up,"aum"],
+  ].map(k=>`<div class="kpi dbl" title="Duplo-clique: ver as linhas" ondblclick="drillKpi('calc','${k[2]}','${k[0]}')"><div class="v">${k[1]}</div><div class="l">${k[0]}</div></div>`).join("")
+   +`<div class="kpi accent dbl" title="Duplo-clique: ver quem tem aumento" ondblclick="drillKpi('calc','aum','Impacto (filtro atual)')"><div class="v">${fmtR(im)}</div><div class="l">Impacto (filtro atual)</div></div>`;
   desenharTabela("tblCalc",colsCalcAtivas(),rows,"calc");
   // Faixa de pendências (sobre o acordo inteiro, não sobre o filtro)
   const todos=RESULTS[id]||[];
@@ -2263,15 +2299,15 @@ function renderConsol(){
   const up=rows.filter(r=>r.aplicacao>0).length, im=rows.reduce((s,r)=>s+(r.aplicacao||0),0);
   const med=up?im/up:0;
   document.getElementById("conKpis").innerHTML=[
-    ["Linhas",rows.length],["Com aumento",up],
-  ].map(k=>`<div class="kpi"><div class="v">${k[1]}</div><div class="l">${k[0]}</div></div>`).join("")
-   +`<div class="kpi accent"><div class="v">${fmtR(im)}</div><div class="l">Impacto total</div></div>`
-   +`<div class="kpi"><div class="v">${fmtR(med)}</div><div class="l">Aumento médio</div></div>`;
+    ["Linhas",rows.length,"todas"],["Com aumento",up,"aum"],
+  ].map(k=>`<div class="kpi dbl" title="Duplo-clique: ver as linhas" ondblclick="drillKpi('con','${k[2]}','${k[0]}')"><div class="v">${k[1]}</div><div class="l">${k[0]}</div></div>`).join("")
+   +`<div class="kpi accent dbl" title="Duplo-clique: ver quem tem aumento" ondblclick="drillKpi('con','aum','Impacto total')"><div class="v">${fmtR(im)}</div><div class="l">Impacto total</div></div>`
+   +`<div class="kpi dbl" title="Duplo-clique: ver quem tem aumento" ondblclick="drillKpi('con','aum','Aumento médio')"><div class="v">${fmtR(med)}</div><div class="l">Aumento médio</div></div>`;
   desenharTabela("tblConsol",colsConAtivas(),rows,"con");
   desenharScatter(rows);
 }
 function desenharScatter(rows){
-  const pts=rows.filter(r=>r.elegivel&&r.salAtual>0).map(r=>({x:r.salAtual,y:r.aplicacao}));
+  const pts=rows.filter(r=>r.elegivel&&r.salAtual>0).map(r=>({x:r.salAtual,y:r.aplicacao,_row:r}));
   const ctx=document.getElementById("scatter");
   if(scatterChart) scatterChart.destroy();
   scatterChart=new Chart(ctx,{type:"scatter",
@@ -2352,7 +2388,12 @@ function aplicarSort(ctx,rows){
   });
 }
 function abrirDetalhe(i,ctx){
-  const r=LAST_ROWS[ctx][i]; if(!r) return;
+  const r=LAST_ROWS[ctx]&&LAST_ROWS[ctx][i]; if(!r) return;
+  abrirDetalheRow(r,false);
+}
+function abrirDetalheRow(r, voltar){
+  if(!r) return;
+  modalLargura(false);
   window._detId={acordoId:r.acordoId, id:r.id};
   const trace = !r.elegivel
     ? `Inelegível (${esc(r.motivo)}) → salário mantido em ${fmtR(r.salAtual)}.`
@@ -2388,6 +2429,7 @@ function abrirDetalhe(i,ctx){
     </div>`;
   document.getElementById("modal").innerHTML=`
     <span class="close" onclick="fecharModal()">×</span>
+    ${voltar&&DRILL?`<button type="button" class="btn ghost" style="margin-bottom:8px" onclick="voltarDrill()">← Voltar à lista</button>`:""}
     <h3>${esc(r.nome||r.id)}</h3>
     <div style="color:var(--txt2);font-size:12px">ID ${esc(r.id)} · ${esc(r.sindicato)} · ${esc(r.uf)} / ${esc(r.municipio||"—")} · acordo ${esc(r.acordoId)}</div>
     ${promoBox}${avoBox}
@@ -2408,7 +2450,9 @@ function abrirDetalhe(i,ctx){
       <div><b>Paradigma</b>${r.paradigma?'<span class="tag para">★ Sim</span>':"—"}</div>
     </div>
     <div class="trace"><b>Memória de cálculo</b><br>${trace}</div>
-    ${acoes}`;
+    ${acoes}
+    <div class="row-flex" style="margin-top:8px"><button type="button" class="btn ghost" onclick="abrirDetalheBase(cadPorId('${esc(String(r.id))}'),true)">📇 Ficha completa / histórico</button></div>`;
+  if(!voltar) DRILL=null;
   document.getElementById("modalBg").classList.add("on");
 }
 function setOverride(campo, valor){
@@ -2421,7 +2465,7 @@ function setOverride(campo, valor){
   salvar(); recomputar(); fecharModal();
   const active=document.querySelector(".tab.active"); if(active)setTab(active.dataset.t);
 }
-function fecharModal(){ document.getElementById("modalBg").classList.remove("on"); }
+
 
 /* ============================================================
    RENDER — Base / Hist
@@ -2462,7 +2506,7 @@ function renderBase(){
   tb.innerHTML=rows.map((r,i)=>{
     const chave=chaveSelecaoLinha("base",r,i);
     const cls=classeLinhaSelecionada("base",chave).trim();
-    return `<tr class="${cls}" data-row-key="${esc(chave)}" onclick="cliqueSelecionarLinha(event,this,'base')">`+cols.map(c=>{
+    return `<tr class="${cls}" data-row-key="${esc(chave)}" title="Duplo-clique: ficha completa" onclick="cliqueSelecionarLinha(event,this,'base')" ondblclick="cancelarCliqueLinha();abrirDetalheBase(${i})">`+cols.map(c=>{
     const val=c[2]?c[2](r):r[c[0]];
     return `<td class="${c[3]||''}">${val==null?"":esc(val)}</td>`;
   }).join("")+"</tr>"; }).join("");
@@ -2555,14 +2599,14 @@ function renderHist(){
   const kpisEl=document.getElementById("histKpis");
   if(kpisEl){
     const kpiItems=[
-      {v:ST.hist.length, l:"Total registros"},
-      {v:contagem.CCT, l:"CCT / Dissídio", accent:true},
-      {v:contagem.MERITO, l:"Mérito"},
-      {v:contagem.PROMOCAO, l:"Promoção"},
-      {v:contagem.INDIVIDUAL+contagem.OUTROS, l:"Individual / Outros"},
-      {v:totalFiltrado, l:"Exibindo (filtro)"},
+      {v:ST.hist.length, l:"Total registros", t:""},
+      {v:contagem.CCT, l:"CCT / Dissídio", accent:true, t:"CCT"},
+      {v:contagem.MERITO, l:"Mérito", t:"MERITO"},
+      {v:contagem.PROMOCAO, l:"Promoção", t:"PROMOCAO"},
+      {v:contagem.INDIVIDUAL+contagem.OUTROS, l:"Individual / Outros", t:"INDIVIDUAL"},
+      {v:totalFiltrado, l:"Exibindo (filtro)", t:null},
     ];
-    kpisEl.innerHTML=kpiItems.map(k=>`<div class="kpi${k.accent?' accent':''}"><div class="v">${k.v.toLocaleString("pt-BR")}</div><div class="l">${k.l}</div></div>`).join("");
+    kpisEl.innerHTML=kpiItems.map(k=>`<div class="kpi${k.accent?' accent':''}${k.t!=null?' dbl':''}" ${k.t!=null?`title="Duplo-clique: filtrar a tabela por este tipo" ondblclick="filtrarHistTipo('${k.t}')"`:""}><div class="v">${k.v.toLocaleString("pt-BR")}</div><div class="l">${k.l}</div></div>`).join("");
   }
 
   rows=aplicarSortHist(rows);
@@ -2578,7 +2622,7 @@ function renderHist(){
     const tipo=classificarTipoAumento(r.motivo);
     const chave=chaveSelecaoLinha("hists",r,i);
     const rowClass=(tipo==="CCT"?"rowCCT":tipo==="MERITO"?"rowMerito":tipo==="PROMOCAO"?"rowPromo":"")+classeLinhaSelecionada("hists",chave);
-    return `<tr class="${rowClass}" data-row-key="${esc(chave)}" onclick="cliqueSelecionarLinha(event,this,'hists')">`+cols.map(c=>{
+    return `<tr class="${rowClass}" data-row-key="${esc(chave)}" title="Duplo-clique: histórico completo da pessoa" onclick="cliqueSelecionarLinha(event,this,'hists')" ondblclick="cancelarCliqueLinha();abrirDetalheHist(${i})">`+cols.map(c=>{
       const v=c[2]?c[2](r):r[c[0]];
       // coluna tipo retorna HTML — não escapar
       const raw_html = c[0]==='_tipo';
@@ -2920,7 +2964,7 @@ function exportarPacoteXLSX(rows, nome, filtros){
   const d=new Date();
   const filt=[["Campo","Valor"],["Gerado em",fmtD(d)+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")]]
     .concat(filtros||[]).concat([["Linhas exportadas",rows.length],["Acordos no recorte",acordos.length],
-      ["Impacto mensal total",totalS.impacto],["Ferramenta","Aplicador de Dissídio / CCT v2.12"],["Assinatura","Anderson Marinho | Igarapé Digital"]]);
+      ["Impacto mensal total",totalS.impacto],["Ferramenta","Aplicador de Dissídio / CCT v2.13"],["Assinatura","Anderson Marinho | Igarapé Digital"]]);
   const fmtFi=["txt","txt"];
   const wsF=sheetResumo(filt, fmtFi, {larguras:[24,60], semFiltro:true});
   const idxImp=filt.findIndex(l=>l[0]==="Impacto mensal total");
@@ -3393,6 +3437,197 @@ function renderTudo(){
   const active=document.querySelector(".tab.active"); if(active)setTab(active.dataset.t);
   atualizarContadorColunas();
 }
+
+/* ============================================================
+   v2.13 — RELATÓRIO DE IMPORTAÇÃO + DUPLO-CLIQUE EM TODAS AS TELAS
+============================================================ */
+let IMPORT_INFO=null;
+function mostrarRelatorioImport(){
+  const i=IMPORT_INFO; if(!i) return;
+  let w=document.getElementById("importWarn");
+  if(!w){ w=document.createElement("div"); w.id="importWarn"; w.className="warn"; w.style.margin="10px 18px"; document.querySelector(".actionbar").after(w); }
+  const ok=!i.semId.length && !i.ignoradas.length && !i.dup.length;
+  w.style.background=ok?"#EEF7EE":""; w.style.borderColor=ok?"#9CCB9E":""; w.style.color=ok?"#1E5A22":"";
+  const lista=(arr,n)=>arr.slice(0,n).map(esc).join(" · ")+(arr.length>n?` … (+${arr.length-n})`:"");
+  w.innerHTML=`<span class="close" style="font-size:16px" onclick="this.parentNode.remove()">×</span>`+
+    `<b>${esc(i.tipo)} importada:</b> ${i.lidas.toLocaleString("pt-BR")} linha(s) com dados no arquivo → <b>${i.carregadas.toLocaleString("pt-BR")} carregada(s)</b>.`+
+    (i.semId.length?`<br>• <b>${i.semId.length}</b> sem ID Sonova (normalmente admissão recente) — carregadas com chave provisória Empresa + Matrícula: ${lista(i.semId,8)}`:"")+
+    (i.ignoradas.length?`<br>• <b>Ignoradas:</b> ${lista(i.ignoradas,8)}`:"")+
+    (i.dup.length?`<br>• <b>${i.dup.length}</b> ID(s) repetido(s) no arquivo: ${lista(i.dup,8)}`:"");
+}
+function modalLargura(wide){ document.getElementById("modal").classList.toggle("wide",!!wide); }
+function fecharModal(){ document.getElementById("modalBg").classList.remove("on"); modalLargura(false); }
+function catComposicao(r){
+  if(!r.elegivel) return "Inelegível";
+  if(!(r.aplicacao>0)) return "Sem aumento";
+  if(r.enquad!=null) return "Enquadrado no piso";
+  if(r.baseEditada) return "Base editada";
+  if(r.acimaTeto) return "Base do acordo (teto)";
+  return "Sal. nominal";
+}
+// Liga duplo-clique a um gráfico Chart.js: fn(índice, ponto, datasetIndex)
+function dblChart(c, fn){
+  if(!c||!c.canvas) return;
+  c.canvas.title="Duplo-clique: detalhar";
+  c.canvas.addEventListener("dblclick",ev=>{
+    const el=c.getElementsAtEventForMode(ev,"nearest",{intersect:true},false);
+    if(!el.length) return;
+    const e=el[0]; fn(e.index, c.data.datasets[e.datasetIndex].data[e.index], e.datasetIndex);
+  });
+}
+/* ---------- Lista de drill-down (KPIs, gráficos) ---------- */
+let DRILL=null;
+function textoCad(f){
+  const partes=[f.id_sonova||"",f.nome||"",f.cpf||"",f.uf||"",f.municipio||"",f.sindicato||"",f.vinculo||""];
+  if(f._raw) for(const k in f._raw){ const v=f._raw[k]; if(v!=null&&v!=="") partes.push(String(v)); }
+  return stripAcc(partes.join(" \u0001 "));
+}
+function abrirDrill(titulo, rows, tipo){
+  DRILL={titulo, rows:(rows||[]).slice(), tipo:tipo||"res", busca:""};
+  renderDrill();
+  document.getElementById("modalBg").classList.add("on");
+}
+function voltarDrill(){ if(DRILL){ renderDrill(); } }
+function renderDrill(){
+  if(!DRILL) return;
+  modalLargura(true);
+  document.getElementById("modal").innerHTML=`
+    <span class="close" onclick="fecharModal()">×</span>
+    <h3>${esc(DRILL.titulo)}</h3>
+    <div class="row-flex" style="margin:8px 0">
+      <label class="fld" style="min-width:260px">Buscar na lista
+        <input id="drillBusca" value="${esc(DRILL.busca)}" oninput="DRILL.busca=this.value;renderDrillCorpo()" placeholder="nome, ID, cidade..."></label>
+      <span class="pill" id="drillInfo"></span>
+      <span style="flex:1"></span>
+      <button type="button" class="btn sec" onclick="exportarDrill()">⬇ CSV</button>
+    </div>
+    <div class="hint" style="margin-bottom:6px">Duplo-clique em uma linha abre o detalhe.</div>
+    <div class="tablewrap" style="max-height:56vh"><table class="data"><thead id="drillHead"></thead><tbody id="drillBody"></tbody></table></div>`;
+  renderDrillCorpo();
+}
+function specDrill(){
+  return DRILL.tipo==="cad"
+    ? {head:["ID","Nome","UF","Cidade","Sindicato","Vínculo","Salário"], num:[6],
+       cel:r=>[r.id_sonova,r.nome,r.uf,r.municipio,r.sindicato,r.vinculo,fmtR(r.salario)]}
+    : {head:["Acordo","ID","Nome","UF","Cidade","Sal. atual","Sal. final","Aplicação"], num:[5,6,7],
+       cel:r=>[r.acordoId,r.id,r.nome,r.uf,r.municipio,fmtR(r.salAtual),fmtR(r.salFinal),fmtR(r.aplicacao)]};
+}
+function linhasDrill(){
+  const t=parseTermos(DRILL.busca);
+  return DRILL.rows.filter(r=> DRILL.tipo==="cad" ? (!t.length||t.every(x=>textoCad(r).includes(x))) : matchLinha(r,t));
+}
+function renderDrillCorpo(){
+  if(!DRILL) return;
+  const sp=specDrill(), rs=linhasDrill(); DRILL.vis=rs;
+  const LIM=1000, num=new Set(sp.num);
+  const soma=DRILL.tipo==="cad" ? rs.reduce((s,r)=>s+(+r.salario||0),0) : rs.reduce((s,r)=>s+(+r.aplicacao||0),0);
+  document.getElementById("drillInfo").textContent=`${rs.length.toLocaleString("pt-BR")} linha(s) · ${DRILL.tipo==="cad"?"folha":"impacto"} ${fmtR(soma)}`+(rs.length>LIM?` · exibindo ${LIM}`:"");
+  document.getElementById("drillHead").innerHTML="<tr>"+sp.head.map((h,i)=>`<th class="${num.has(i)?"num":""}">${esc(h)}</th>`).join("")+"</tr>";
+  document.getElementById("drillBody").innerHTML = rs.length
+    ? rs.slice(0,LIM).map((r,i)=>`<tr ondblclick="abrirDoDrill(${i})">`+sp.cel(r).map((v,c)=>`<td class="${num.has(c)?"num":""}">${esc(v)}</td>`).join("")+"</tr>").join("")
+    : `<tr><td colspan="${sp.head.length}" class="empty">Sem linhas.</td></tr>`;
+}
+function abrirDoDrill(i){
+  const r=DRILL&&DRILL.vis&&DRILL.vis[i]; if(!r) return;
+  if(DRILL.tipo==="cad") abrirDetalheBase(r,true); else abrirDetalheRow(r,true);
+}
+function exportarDrill(){
+  if(!DRILL) return; const rs=linhasDrill();
+  const nome="drill_"+DRILL.titulo.replace(/[^\w\-]+/g,"_").slice(0,50);
+  if(DRILL.tipo==="cad"){ const sp=specDrill(); exportarCSV([sp.head,...rs.map(r=>[r.id_sonova,r.nome,r.uf,r.municipio,r.sindicato,r.vinculo,round2(r.salario||0)])],nome); }
+  else exportarCSV(matrizExport(rs,true,"con").matriz,nome);
+}
+function drillPainel(k){
+  const todos=todosResultados();
+  if(k==="base") return abrirDrill("Funcionários na base",ST.cadastro,"cad");
+  if(k==="eleg") return abrirDrill("Elegíveis (não estagiários)",ST.cadastro.filter(f=>stripAcc(f.vinculo)!=="estagiario"),"cad");
+  if(k==="acordos") return setTab("acordo");
+  if(k==="cob") return abrirDrill("População coberta (todas as linhas de todos os acordos)",todos);
+  if(k==="imp") return abrirDrill("Com aumento — compõem o impacto mensal",todos.filter(r=>r.aplicacao>0));
+  if(k==="sobrepos") return abrirDrill("Pessoas em mais de um acordo",todos.filter(r=>SOBREPOS_IDS.has(r.id)));
+}
+function drillKpi(ctx,k,titulo){
+  const rows=LAST_ROWS[ctx]||[];
+  const f={todas:()=>true, eleg:r=>r.elegivel, aum:r=>r.aplicacao>0}[k]||(()=>true);
+  abrirDrill(titulo+(ctx==="calc"?" · "+(document.getElementById("calcAcordo").value||""):" · Consolidado"), rows.filter(f));
+}
+function filtrarHistTipo(t){ const s=document.getElementById("histTipo"); if(s){ s.value=t; renderHist(); } }
+/* ---------- Ficha completa (Base de Dados) ---------- */
+function cadPorId(id){ return ST.cadastro.find(f=>String(f.id_sonova)===String(id)); }
+let DET_RES=[];
+function htmlHistPessoa(id, destaque){
+  const hs=ST.hist.filter(h=>String(h.id_sonova)===String(id)).sort((a,b)=>(b._dh||0)-(a._dh||0));
+  if(!hs.length) return `<div class="hint">Sem registros no Hist. Salarial para este ID.</div>`;
+  return `<div class="tablewrap" style="max-height:30vh"><table class="data"><thead><tr><th>Histórica</th><th>Alteração</th><th>Motivo</th><th>Tipo</th><th class="num">Salário</th><th class="num">Variação %</th></tr></thead><tbody>`+
+    hs.map(h=>`<tr${h===destaque?' class="rowSelected"':""}><td>${esc(h.data_hist)}</td><td>${esc(h.data_alt)}</td><td>${esc(h.motivo)}</td><td>${tagTipo(classificarTipoAumento(h.motivo))}</td><td class="num">${esc(fmtR(h.salario))}</td><td class="num">${h.variacao?esc(h.variacao+"%"):""}</td></tr>`).join("")+
+    `</tbody></table></div>`;
+}
+function htmlRawGrid(raw){
+  const ks=Object.keys(raw||{});
+  return `<div class="row-flex" style="margin:4px 0"><input placeholder="filtrar campos (ex.: endereço, cnpj, função)" oninput="filtrarRawDet(this.value)" style="min-width:280px"><span class="pill">${ks.length} campos</span></div>
+    <div class="rawgrid" id="detRawGrid">${ks.map(k=>`<div data-k="${esc(stripAcc(k+" "+raw[k]))}"><b>${esc(k)}</b>${esc(raw[k]===""?"—":raw[k])}</div>`).join("")}</div>`;
+}
+function filtrarRawDet(v){
+  const t=parseTermos(v);
+  document.querySelectorAll("#detRawGrid > div").forEach(d=>{ const k=d.getAttribute("data-k")||""; d.style.display=(!t.length||t.every(x=>k.includes(x)))?"":"none"; });
+}
+function abrirDetalheBase(fOrIdx, voltar){
+  const f = typeof fOrIdx==="number" ? (LAST_ROWS.base||[])[fOrIdx] : fOrIdx;
+  if(!f){ alert("Pessoa não encontrada na Base de Dados."); return; }
+  if(!voltar) DRILL=null;
+  modalLargura(true);
+  DET_RES=[]; for(const id in RESULTS) RESULTS[id].forEach(r=>{ if(String(r.id)===String(f.id_sonova)) DET_RES.push(r); });
+  document.getElementById("modal").innerHTML=`
+    <span class="close" onclick="fecharModal()">×</span>
+    ${voltar&&DRILL?`<button type="button" class="btn ghost" style="margin-bottom:8px" onclick="voltarDrill()">← Voltar à lista</button>`:""}
+    <h3>${esc(f.nome||f.id_sonova)}</h3>
+    <div style="color:var(--txt2);font-size:12px">ID ${esc(f.id_sonova)} · CPF ${esc(f.cpf||"—")} · ${esc(f.vinculo||"—")} · ${esc([f.municipio,f.uf].filter(Boolean).join(" / ")||"—")}</div>
+    ${f.semIdSonova?`<div class="warn" style="margin-top:10px">⚠ Sem ID Sonova no arquivo — chave provisória <b>${esc(f.id_sonova)}</b> (Empresa + Matrícula). Quando o ID for criado e a base reimportada, ajustes manuais feitos nesta linha não serão levados para o novo ID.</div>`:""}
+    <div class="kv">
+      <div><b>Sindicato</b>${esc(f.sindicato||"—")}</div>
+      <div><b>Salário</b>${esc(fmtR(f.salario))}</div>
+      <div><b>Admissão</b>${esc(fmtD(f._adm)||"—")}</div>
+      <div><b>Desligamento</b>${esc(fmtD(f._des)||"—")}</div>
+    </div>
+    <div class="sec-t">Acordos em que a pessoa entra (${DET_RES.length})</div>
+    ${DET_RES.length?`<div class="tablewrap" style="max-height:24vh"><table class="data"><thead><tr><th>Acordo</th><th>Eleg.</th><th>Avos</th><th class="num">%</th><th class="num">Sal. final</th><th class="num">Aplicação</th></tr></thead><tbody>`+
+      DET_RES.map((r,i)=>`<tr title="Duplo-clique: memória de cálculo" ondblclick="abrirDetalheRow(DET_RES[${i}],false)"><td>${esc(r.acordoId)}</td><td>${r.elegivel?"Sim":"Não"}</td><td>${r.elegivel?esc(r.avos):"—"}</td><td class="num">${esc(fmtP(r.pct))}</td><td class="num">${esc(fmtR(r.salFinal))}</td><td class="num">${esc(fmtR(r.aplicacao))}</td></tr>`).join("")+`</tbody></table></div>`
+      :`<div class="hint">Não está no escopo de nenhum acordo cadastrado.</div>`}
+    <div class="sec-t">Histórico salarial</div>
+    ${htmlHistPessoa(f.id_sonova)}
+    <div class="sec-t">Todos os campos do arquivo</div>
+    ${htmlRawGrid(f._raw)}`;
+  document.getElementById("modalBg").classList.add("on");
+}
+/* ---------- Histórico completo (Hist Salarial) ---------- */
+function abrirDetalheHist(i){
+  const h=(LAST_ROWS.hists||[])[i]; if(!h) return;
+  DRILL=null; modalLargura(true);
+  const f=cadPorId(h.id_sonova);
+  document.getElementById("modal").innerHTML=`
+    <span class="close" onclick="fecharModal()">×</span>
+    <h3>${esc(h.nome||(f&&f.nome)||h.id_sonova)}</h3>
+    <div style="color:var(--txt2);font-size:12px">ID ${esc(h.id_sonova)} · registro de ${esc(h.data_hist||"—")} · ${esc(h.motivo||"—")} · ${esc(fmtR(h.salario))}</div>
+    ${f?`<div class="row-flex" style="margin-top:10px"><button type="button" class="btn ghost" onclick="abrirDetalheBase(cadPorId('${esc(String(h.id_sonova))}'),false)">📇 Ficha completa / acordos</button></div>`
+       :`<div class="hint" style="margin-top:8px">Este ID não está na Base de Dados importada (desligado ou fora da base).</div>`}
+    <div class="sec-t">Histórico salarial completo (linha clicada destacada)</div>
+    ${htmlHistPessoa(h.id_sonova,h)}
+    <div class="sec-t">Campos do registro</div>
+    ${htmlRawGrid(h._raw)}`;
+  document.getElementById("modalBg").classList.add("on");
+}
+// Dispersão do Consolidado — canvas fixo: listener registrado uma única vez
+(function(){
+  const cv=document.getElementById("scatter"); if(!cv) return;
+  cv.title="Duplo-clique em um ponto: memória de cálculo";
+  cv.addEventListener("dblclick",ev=>{
+    if(!scatterChart) return;
+    const el=scatterChart.getElementsAtEventForMode(ev,"nearest",{intersect:true},false);
+    if(!el.length) return;
+    const p=scatterChart.data.datasets[el[0].datasetIndex].data[el[0].index];
+    if(p&&p._row) abrirDetalheRow(p._row,false);
+  });
+})();
 
 /* ============================================================
    BOOT
