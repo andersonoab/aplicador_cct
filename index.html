@@ -222,7 +222,7 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
 <div class="appbar">
   <div>
     <h1>Aplicador de Dissídio / CCT</h1>
-    <div class="sub"><b>v2.13</b></div>
+    <div class="sub"><b>v2.14</b></div>
   </div>
   <div class="logo">Igarapé Digital</div>
   <svg class="wave" viewBox="0 0 1200 20" preserveAspectRatio="none"><path d="M0 12 Q150 2 300 12 T600 12 T900 12 T1200 12 V20 H0 Z" fill="#fff"/></svg>
@@ -357,8 +357,13 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
     </div>
     <div class="hint" id="ac_periodo" style="margin-top:6px"></div>
     <div style="margin-top:12px">
-      <label class="fld">Sindicatos-alvo (população) — segure Ctrl para múltiplos; vazio = todos elegíveis
-        <select id="ac_sinds" multiple onchange="atualizarResumoEscopo()"></select></label>
+      <label class="fld">Sindicatos-alvo — clique para marcar/desmarcar (sem Ctrl); vazio = todos
+        <input id="ac_sindbusca" oninput="filtrarOpcoesSind()" placeholder="buscar sindicato (ex.: abc, sincamesp, osasco)" style="margin-bottom:4px">
+        <select id="ac_sinds" multiple onchange="atualizarResumoEscopo()" style="min-height:160px"></select></label>
+      <div class="row-flex" style="margin:6px 0 0;gap:6px">
+        <button type="button" class="btn ghost" onclick="selSinds(true)">Marcar visíveis</button>
+        <button type="button" class="btn ghost" onclick="selSinds(false)">Limpar seleção</button>
+      </div>
     </div>
     <div class="card" style="margin-top:12px;margin-bottom:0;padding:12px">
       <h3 style="font-size:14px;margin-bottom:8px">CNPJ / empresa onde o acordo se aplica</h3>
@@ -381,6 +386,31 @@ input.baseInp.editado{border-color:#F0C674;background:#FFF6E9;font-weight:500;co
       </div>
       <div class="hint" id="ac_escopo"></div>
     </div>
+    <div class="card" style="margin-top:12px;margin-bottom:0;padding:12px">
+      <h3 style="font-size:14px;margin-bottom:8px">Pessoas (filtro individual)</h3>
+      <div class="grid">
+        <label class="fld">Modo
+          <select id="ac_pesmodo" onchange="infoPessoas();atualizarResumoEscopo()">
+            <option value="">Sem filtro por pessoa</option>
+            <option value="somente">Somente as pessoas marcadas (ignora UF, cidade, sindicato e CNPJ)</option>
+            <option value="excluir">Excluir as pessoas marcadas do escopo</option>
+          </select></label>
+        <label class="fld">Buscar pessoa (nome, ID, CPF, matrícula, cidade)
+          <input id="ac_pesbusca" oninput="filtrarOpcoesPessoas()" placeholder="ex.: maria   ou   12094"></label>
+        <label class="fld" style="justify-content:flex-end"><span><input type="checkbox" id="ac_pessomarc" onchange="filtrarOpcoesPessoas()"> mostrar só as marcadas</span></label>
+      </div>
+      <label class="fld" style="margin-top:8px">Pessoas — clique para marcar/desmarcar
+        <select id="ac_pessoas" multiple onchange="infoPessoas();atualizarResumoEscopo()" style="min-height:160px"></select></label>
+      <div class="row-flex" style="margin:6px 0 0;gap:6px">
+        <button type="button" class="btn ghost" onclick="selPessoas(true)">Marcar visíveis</button>
+        <button type="button" class="btn ghost" onclick="selPessoas(false)">Limpar seleção</button>
+        <span class="pill" id="ac_pesinfo"></span>
+      </div>
+      <label class="fld" style="margin-top:8px">Colar lista (ID, CPF, matrícula ou nome — separados por vírgula ou linha)
+        <textarea id="ac_pescolar" placeholder="ex.: 12094, 13001, 123.456.789-00, MARIA DA SILVA"></textarea></label>
+      <div class="row-flex" style="margin:6px 0 0"><button type="button" class="btn sec" onclick="adicionarPessoasColadas()">＋ Marcar pessoas coladas</button><span class="hint" id="ac_pesres"></span></div>
+    </div>
+
     <label class="fld" style="margin-top:12px">Observações / trecho da CCT (livre)
       <textarea id="ac_obs" placeholder="Cole aqui o trecho do acordo, cláusula de reajuste, etc."></textarea></label>
 
@@ -1283,19 +1313,23 @@ function aplicar(acordo, f, ctx){
     paradigma, raw:f._raw||{}};
 }
 function populacao(acordo){
+  // v2.14 — filtro por pessoa
+  const pes=new Set((acordo.pessoas||[]).map(String)), pm=acordo.pessoasModo||"";
+  if(pm==="somente" && pes.size) return ST.cadastro.filter(f=>pes.has(String(f.id_sonova)));
   const uf=normalizarUF(acordo.uf);
   const municipio=stripAcc(normalizarCidade(acordo.municipio));
-  const sinds=(acordo.sinds||[]).map(s=>s.toUpperCase());
+  const sinds=new Set((acordo.sinds||[]).map(normSind).filter(Boolean));
   const cnpjs=new Set(acordo.cnpjsEmp||[]);
   const colEmp=acordo.cnpjCol||"";
   return ST.cadastro.filter(f=>{
     if(uf && normalizarUF(f.uf)!==uf) return false;
     if(municipio && stripAcc(normalizarCidade(f.municipio))!==municipio) return false;
-    if(sinds.length){
+    if(sinds.size){
       const fs=String(f.sindicato||"").trim().toUpperCase();
       // v2.12: sindicato vazio NÃO entra em acordo com sindicato-alvo ("".includes casava com tudo)
-      if(!fs || !sinds.some(s=>fs.includes(s)||s.includes(fs))) return false;
+      if(!fs || !sinds.has(normSind(fs))) return false; // v2.14: igualdade normalizada (espaço duplo do ADP quebrava o filtro)
     }
+    if(pm==="excluir" && pes.has(String(f.id_sonova))) return false;
     if(cnpjs.size){
       if(!colEmp) return false;
       const k=chaveEmpresa(f._raw?f._raw[colEmp]:"", colEmp, acordo.cnpjModo);
@@ -1346,6 +1380,7 @@ function novoAcordo(){
   document.getElementById("cctHint").textContent="Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.";
   preencherSelectsAcordo([], "", "");
   preencherCnpjsAcordo("", "completo", []);
+  preencherPessoasAcordo("", []);
   preencherCopiarDe();
   document.getElementById("copiarHint").textContent="Preenche todos os campos, exceto Identificador e Qtd. Nada é gravado antes de “Salvar acordo”.";
   renderFaixas(faixasVazias());
@@ -1387,6 +1422,7 @@ function editarAcordo(i){
   document.getElementById("cctHint").textContent="Extrai texto do PDF e sugere reajuste %, data-base e piso salarial. Nada é gravado antes da sua conferência.";
   preencherSelectsAcordo(a.sinds||[], a.uf||"", a.municipio||"");
   preencherCnpjsAcordo(a.cnpjCol||"", a.cnpjModo||"completo", a.cnpjsEmp||[]);
+  preencherPessoasAcordo(a.pessoasModo||"", a.pessoas||[]);
   preencherCopiarDe();
   document.getElementById("copiarHint").textContent="Preenche todos os campos, exceto Identificador e Qtd. Nada é gravado antes de “Salvar acordo”.";
   renderFaixas(a.faixas.length?a.faixas:faixasVazias());
@@ -1402,7 +1438,12 @@ function preencherSelectsAcordo(sindsSel, ufSel, municipioSel){
   const cidades=cidadesDisponiveis(ufSel);
   cid.innerHTML='<option value="">— todas —</option>'+cidades.map(x=>`<option value="${esc(x)}" ${stripAcc(x)===stripAcc(municipioSel)?"selected":""}>${esc(x)}</option>`).join("");
   const s=document.getElementById("ac_sinds");
-  s.innerHTML=sindsDisponiveis().map(x=>`<option ${sindsSel.includes(x)?"selected":""}>${esc(x)}</option>`).join("");
+  const selN=new Set((sindsSel||[]).map(normSind)), cont=contagemSind();
+  const disp=sindsDisponiveis(), dispN=new Set(disp.map(normSind));
+  const orf=(sindsSel||[]).filter(x=>!dispN.has(normSind(x)));
+  s.innerHTML=disp.map(x=>`<option value="${esc(x)}" ${selN.has(normSind(x))?"selected":""}>${esc(x)} · ${cont[x]||0} pessoa(s)</option>`).join("")
+    +orf.map(x=>`<option value="${esc(x)}" selected>${esc(x)} · não está na base atual</option>`).join("");
+  const sb=document.getElementById("ac_sindbusca"); if(sb) sb.value="";
 }
 function atualizarCidadesAcordo(){
   const cid=document.getElementById("ac_municipio");
@@ -1536,7 +1577,7 @@ function atualizarResumoEscopo(){
   const a=lerAcordoDoFormulario();
   const pop=populacao(a);
   const nC=(a.cnpjsEmp||[]).length;
-  let html=`Prévia do escopo: <b>${pop.length.toLocaleString("pt-BR")}</b> pessoa(s) · ${nC? nC+" CNPJ(s) selecionado(s)" : "todos os CNPJs"} · UF ${esc(a.uf||"todas")} · cidade ${esc(a.municipio||"todas")} · ${(a.sinds||[]).length? a.sinds.length+" sindicato(s)" : "todos os sindicatos"}.`;
+  let html=`Prévia do escopo: <b>${pop.length.toLocaleString("pt-BR")}</b> pessoa(s) · ${nC? nC+" CNPJ(s) selecionado(s)" : "todos os CNPJs"} · UF ${esc(a.uf||"todas")} · cidade ${esc(a.municipio||"todas")} · ${(a.sinds||[]).length? a.sinds.length+" sindicato(s)" : "todos os sindicatos"}${a.pessoasModo&&(a.pessoas||[]).length?` · pessoas: ${a.pessoasModo==="somente"?"somente":"excluindo"} ${a.pessoas.length}`:""}.`;
   const ids=new Set(pop.map(f=>String(f.id_sonova)));
   const sob=[];
   ST.acordos.forEach((o,i)=>{
@@ -1572,6 +1613,7 @@ function copiarDeAcordo(idx){
   if(ST.edIndex<0) set("ac_qtd","");
   preencherSelectsAcordo(a.sinds||[], a.uf||"", a.municipio||"");
   preencherCnpjsAcordo(a.cnpjCol||"", a.cnpjModo||"completo", a.cnpjsEmp||[]);
+  preencherPessoasAcordo(a.pessoasModo||"", a.pessoas||[]);
   const comFaixas=document.getElementById("ac_copiarFaixas").checked;
   if(comFaixas) renderFaixas((a.faixas&&a.faixas.length)? a.faixas.map(f=>({...f})) : faixasVazias());
   atualizarPeriodoHint();
@@ -1650,6 +1692,8 @@ function lerAcordoDoFormulario(){
     cnpjCol,
     cnpjModo:document.getElementById("ac_cnpjmodo").value==="raiz"?"raiz":"completo",
     cnpjsEmp: cnpjCol? [...document.getElementById("ac_cnpjs").selectedOptions].map(o=>o.value) : [],
+    pessoasModo:document.getElementById("ac_pesmodo").value||"",
+    pessoas:[...document.getElementById("ac_pessoas").selectedOptions].map(o=>o.value),
     reaplicarAuto:document.getElementById("ac_reaplicar").checked,
     obs:document.getElementById("ac_obs").value, faixas:lerFaixasDoDOM(),
     // campos aba Aplicado
@@ -1686,7 +1730,15 @@ function validarAcordo(a){
   if(m && +m[1]!==a.mes) al.push(`Data Base Principal (${a.data_base_principal}) não bate com o mês da data-base (${mm}).`);
   if(a.piso!=null && a.teto!=null && a.teto<a.piso) al.push("Teto menor que o piso.");
   if((a.cnpjsEmp||[]).length && !(ST.cadHeaders||[]).includes(a.cnpjCol)) al.push(`A coluna "${a.cnpjCol}" não existe na base importada — o filtro de CNPJ não vai encontrar ninguém.`);
-  if(ST.cadastro.length && populacao(a).length===0) al.push("Nenhuma pessoa da base entra no escopo (UF / cidade / sindicato / CNPJ).");
+  if(a.pessoasModo && !(a.pessoas||[]).length) al.push("Filtro por pessoa ligado, mas ninguém marcado — o filtro será ignorado.");
+  if(!a.pessoasModo && (a.pessoas||[]).length) al.push("Há pessoas marcadas, mas o modo está “Sem filtro por pessoa” — elas não terão efeito.");
+  const idsBase=new Set(ST.cadastro.map(f=>String(f.id_sonova)));
+  const pesFora=(a.pessoas||[]).filter(id=>!idsBase.has(String(id)));
+  if(pesFora.length) al.push(pesFora.length+" pessoa(s) marcada(s) não estão na base atual: "+pesFora.slice(0,5).join(", "));
+  const sbN=new Set(sindsDisponiveis().map(normSind));
+  const sFora=(a.sinds||[]).filter(x=>!sbN.has(normSind(x)));
+  if(sFora.length) al.push("Sindicato(s) do acordo que não existem na base atual: "+sFora.join(" | "));
+  if(ST.cadastro.length && populacao(a).length===0) al.push("Nenhuma pessoa da base entra no escopo (UF / cidade / sindicato / CNPJ / pessoas).");
   return al;
 }
 function renomearOverrides(de, para){
@@ -2964,7 +3016,7 @@ function exportarPacoteXLSX(rows, nome, filtros){
   const d=new Date();
   const filt=[["Campo","Valor"],["Gerado em",fmtD(d)+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")]]
     .concat(filtros||[]).concat([["Linhas exportadas",rows.length],["Acordos no recorte",acordos.length],
-      ["Impacto mensal total",totalS.impacto],["Ferramenta","Aplicador de Dissídio / CCT v2.13"],["Assinatura","Anderson Marinho | Igarapé Digital"]]);
+      ["Impacto mensal total",totalS.impacto],["Ferramenta","Aplicador de Dissídio / CCT v2.14"],["Assinatura","Anderson Marinho | Igarapé Digital"]]);
   const fmtFi=["txt","txt"];
   const wsF=sheetResumo(filt, fmtFi, {larguras:[24,60], semFiltro:true});
   const idxImp=filt.findIndex(l=>l[0]==="Impacto mensal total");
@@ -3616,6 +3668,89 @@ function abrirDetalheHist(i){
     ${htmlRawGrid(h._raw)}`;
   document.getElementById("modalBg").classList.add("on");
 }
+/* ============================================================
+   v2.14 — SINDICATO (normalizado) + FILTRO POR PESSOA + SELEÇÃO SEM CTRL
+============================================================ */
+// Compara sindicato ignorando espaços duplos, acentos e caixa
+const normSind=s=>stripAcc(String(s==null?"":s)).toUpperCase().replace(/\s+/g," ").trim();
+function contagemSind(){ const m={}; ST.cadastro.forEach(f=>{ const k=String(f.sindicato||"").trim(); if(k) m[k]=(m[k]||0)+1; }); return m; }
+function filtrarOpcoesSind(){
+  const t=parseTermos(document.getElementById("ac_sindbusca").value);
+  document.querySelectorAll("#ac_sinds option").forEach(o=>{ const x=stripAcc(o.textContent); o.hidden=t.length>0&&!t.every(z=>x.includes(z)); });
+}
+function selSinds(v){
+  document.querySelectorAll("#ac_sinds option").forEach(o=>{ if(!v) o.selected=false; else if(!o.hidden) o.selected=true; });
+  atualizarResumoEscopo();
+}
+/* ---------- Pessoas ---------- */
+function rotuloPessoa(f){
+  const mat=valorRaw(f._raw,["matrícula","matricula"]);
+  return `${f.nome||"—"} · ID ${f.id_sonova}${mat?" · Mat "+mat:""}${f.cpf?" · CPF "+f.cpf:""} · ${[f.municipio,f.uf].filter(Boolean).join("/")||"—"} · ${f.sindicato||"sem sindicato"}`;
+}
+function preencherPessoasAcordo(modo, ids){
+  document.getElementById("ac_pesmodo").value=modo||"";
+  document.getElementById("ac_pesbusca").value="";
+  document.getElementById("ac_pescolar").value="";
+  document.getElementById("ac_pessomarc").checked=false;
+  const sel=new Set((ids||[]).map(String));
+  const presentes=new Set(ST.cadastro.map(f=>String(f.id_sonova)));
+  const orf=[...sel].filter(id=>!presentes.has(id));
+  const lst=[...ST.cadastro].sort((a,b)=>String(a.nome).localeCompare(String(b.nome),"pt-BR"));
+  document.getElementById("ac_pessoas").innerHTML=
+    lst.map(f=>`<option value="${esc(f.id_sonova)}" ${sel.has(String(f.id_sonova))?"selected":""}>${esc(rotuloPessoa(f))}</option>`).join("")
+    +orf.map(id=>`<option value="${esc(id)}" selected>ID ${esc(id)} · não encontrado na base atual</option>`).join("");
+  document.getElementById("ac_pesres").textContent="";
+  filtrarOpcoesPessoas();
+}
+function filtrarOpcoesPessoas(){
+  const t=parseTermos(document.getElementById("ac_pesbusca").value);
+  const so=document.getElementById("ac_pessomarc").checked;
+  document.querySelectorAll("#ac_pessoas option").forEach(o=>{
+    const x=stripAcc(o.textContent), dig=soDigitos(o.textContent);
+    o.hidden=(so&&!o.selected)||(t.length>0&&!t.every(z=>x.includes(z)||(soDigitos(z).length>=3&&dig.includes(soDigitos(z)))));
+  });
+  infoPessoas();
+}
+function infoPessoas(){
+  const n=document.getElementById("ac_pessoas").selectedOptions.length;
+  const m=document.getElementById("ac_pesmodo").value;
+  document.getElementById("ac_pesinfo").textContent=`${n} pessoa(s) marcada(s)`+(m==="somente"?" · o acordo vale SÓ para elas (UF, cidade, sindicato e CNPJ são ignorados)":m==="excluir"?" · serão retiradas do escopo":n?" · escolha o modo para o filtro valer":"");
+}
+function selPessoas(v){
+  document.querySelectorAll("#ac_pessoas option").forEach(o=>{ if(!v) o.selected=false; else if(!o.hidden) o.selected=true; });
+  infoPessoas(); atualizarResumoEscopo();
+}
+// Cola lista de ID, CPF, matrícula ou nome (vírgula, ponto e vírgula ou linha)
+function adicionarPessoasColadas(){
+  const itens=document.getElementById("ac_pescolar").value.split(/[\n,;\t]+/).map(s=>s.trim()).filter(Boolean);
+  if(!itens.length) return;
+  const opts=[...document.querySelectorAll("#ac_pessoas option")];
+  const nao=[]; let ok=0;
+  itens.forEach(it=>{
+    const d=soDigitos(it), n=stripAcc(it).replace(/\s+/g," ").trim();
+    const f=ST.cadastro.find(p=>String(p.id_sonova)===it)
+      ||(d.length===11&&ST.cadastro.find(p=>soDigitos(p.cpf)===d))
+      ||(d&&d===it.replace(/\s/g,"")&&ST.cadastro.find(p=>soDigitos(valorRaw(p._raw,["matrícula","matricula"]))===d))
+      ||ST.cadastro.find(p=>stripAcc(p.nome).replace(/\s+/g," ").trim()===n);
+    if(!f){ nao.push(it); return; }
+    const o=opts.find(x=>x.value===String(f.id_sonova)); if(o){ o.selected=true; ok++; }
+  });
+  if(!document.getElementById("ac_pesmodo").value) document.getElementById("ac_pesmodo").value="somente";
+  document.getElementById("ac_pesres").innerHTML=`<b>${ok}</b> marcada(s)`+(nao.length?` · <span style="color:var(--vermelho)">não encontrados (${nao.length}): ${esc(nao.join(", "))}</span>`:"");
+  filtrarOpcoesPessoas(); atualizarResumoEscopo();
+}
+// Seleção múltipla com um clique (sem Ctrl) nas listas do acordo
+function ligarCliqueSemCtrl(id){
+  const s=document.getElementById(id); if(!s||s._semCtrl) return; s._semCtrl=true;
+  s.addEventListener("mousedown",e=>{
+    const o=e.target; if(!o||o.tagName!=="OPTION") return;
+    e.preventDefault(); const top=s.scrollTop;
+    o.selected=!o.selected; s.focus(); s.scrollTop=top;
+    s.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+}
+["ac_sinds","ac_cnpjs","ac_pessoas"].forEach(ligarCliqueSemCtrl);
+
 // Dispersão do Consolidado — canvas fixo: listener registrado uma única vez
 (function(){
   const cv=document.getElementById("scatter"); if(!cv) return;
